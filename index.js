@@ -92,32 +92,21 @@ if (!DISCORD_TOKEN || !CLIENT_ID || !GUILD_ID) {
   console.error('❌ Configure DISCORD_TOKEN, CLIENT_ID e GUILD_ID no .env.');
   process.exit(1);
 }
-
-// Carrega o banco antes de tudo.
-// Se o arquivo estiver corrompido, o bot para aqui e não sobrescreve os dados.
-let data;
-
 try {
-  const state = loadDb();
-  data = state.db;
-
-  for (const warning of state.warnings) {
-    console.warn(`⚠️ ${warning}`);
-  }
-
-  if (state.migrated) {
-    console.log('✅ store-data.json verificado e atualizado.');
-  }
+  data = loadDb();
+  console.log('✅ store-data.json carregado e verificado.');
 } catch (error) {
   console.error('❌ Não consegui carregar store-data.json. O bot foi parado para proteger os dados.');
   console.error(error.message);
   process.exit(1);
 }
-
 const client = new Client({
-  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages]
+  intents: [
+    GatewayIntentBits.Guilds,
+    GatewayIntentBits.GuildMembers,
+    GatewayIntentBits.GuildMessages
+  ]
 });
-
 // =========================================================
 // CATÁLOGO
 // =========================================================
@@ -1029,7 +1018,6 @@ async function changeStaff(actor, target, action) {
 }
 
 async function publishHierarchy(guild, channel) {
-  await guild.members.fetch();
 
   const groups = [
     ['owner', '👑 | Dawnnight-owner'],
@@ -1500,7 +1488,7 @@ const commands = [
       .setMaxValue(MAX_FRUIT_PRICE)
       .setRequired(true)
     ),
-    
+
   new SlashCommandBuilder()
     .setName('hierarquia')
     .setDescription('Publica cargos e nomes dos membros')
@@ -2606,7 +2594,6 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (command === 'desempenho') {
-      await guild.members.fetch();
       const period = interaction.options.getString('periodo') || '30';
       const sinceMs = period === 'all' ? 0 : Date.now() - Number(period) * 24 * 60 * 60 * 1000;
       const members = [...guild.members.cache.values()].filter(isRecognizedStaff).map(m => ({
@@ -2630,7 +2617,6 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (command === 'registro-geral') {
-      await guild.members.fetch();
       const snapshot = summarizeStore(data);
       const staffMembers = [...guild.members.cache.values()].filter(isRecognizedStaff).map(m => ({ id: m.id, name: m.user.tag, role: staffRoleLabel(m) }));
       const allMetrics = summarizeStaffPerformance(data, staffMembers, 0);
