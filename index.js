@@ -1,0 +1,2962 @@
+require('dotenv').config();
+
+const {
+  Client,
+  GatewayIntentBits,
+  REST,
+  Routes,
+  SlashCommandBuilder,
+  Events,
+  EmbedBuilder,
+  ActionRowBuilder,
+  ButtonBuilder,
+  ButtonStyle,
+  StringSelectMenuBuilder,
+  UserSelectMenuBuilder,
+  ChannelType,
+  PermissionFlagsBits,
+  MessageFlags
+} = require('discord.js');
+
+const { loadDb, saveDb, getLogChannelId, setLogChannelId } = require('./db');
+const { randomUUID } = require('node:crypto');
+const {
+  appendAuditEntry, recentAuditEntries, summarizeStaffPerformance,
+  summarizeStore, drawUniqueWinners
+} = require('./dawn-analytics');
+
+// =========================================================
+// DAWN STORE | PEDIDOS E TROCAS DENTRO DO JOGO
+// =========================================================
+
+const { DISCORD_TOKEN, CLIENT_ID, GUILD_ID } = process.env;
+
+const GOLD = 0xD5A52B;
+const SALES_CATEGORY = '🎫 | PEDIDOS';
+const LOG_CHANNEL_FALLBACK = 'staff-logs';
+const ACCOUNT_PRIORITY = ['Conta 1', 'Conta 2'];
+const DEFAULT_PRICES = { Gas: 28, Tiger: 33 };
+const MAX_FRUIT_PRICE = 1000;
+const GIVEAWAY_CHECK_INTERVAL_MS = 30_000;
+const giveawayLocks = new Set();
+const STORE_BANNER_URL = process.env.STORE_BANNER_URL || '';
+let FRUIT_IMAGE_URLS = {};
+try {
+  FRUIT_IMAGE_URLS = JSON.parse(process.env.FRUIT_IMAGES_JSON || '{}');
+  if (!FRUIT_IMAGE_URLS || typeof FRUIT_IMAGE_URLS !== 'object' || Array.isArray(FRUIT_IMAGE_URLS)) {
+    FRUIT_IMAGE_URLS = {};
+  }
+} catch {
+  console.warn('⚠️ FRUIT_IMAGES_JSON inválido; imagens individuais serão ignoradas.');
+  FRUIT_IMAGE_URLS = {};
+}
+
+function isHttpUrl(value) {
+  try {
+    const url = new URL(String(value));
+    return url.protocol === 'https:' || url.protocol === 'http:';
+  } catch {
+    return false;
+  }
+}
+
+function getFruitImage(fruit) {
+  const url = FRUIT_IMAGE_URLS[fruit];
+  return isHttpUrl(url) ? url : null;
+}
+
+function money(value) {
+  return Number(value).toLocaleString('pt-BR', {
+    style: 'currency',
+    currency: 'BRL'
+  });
+}
+
+function getBrazilHour() {
+  const hour = new Intl.DateTimeFormat('en-US', {
+    timeZone: data.settings?.queueTimeZone || 'America/Sao_Paulo',
+    hour: '2-digit',
+    hourCycle: 'h23'
+  }).format(new Date());
+  return Number(hour);
+}
+
+function isQueueHours() {
+  const hour = getBrazilHour();
+  const start = data.settings?.queueStartHour ?? 13;
+  const end = data.settings?.queueEndHour ?? 18;
+  return start < end ? hour >= start && hour < end : hour >= start || hour < end;
+}
+
+if (!DISCORD_TOKEN || !CLIENT_ID || !GUILD_ID) {
+  console.error('❌ Configure DISCORD_TOKEN, CLIENT_ID e GUILD_ID no .env.');
+  process.exit(1);
+}
+
+// Carrega o banco antes de tudo.
+// Se o arquivo estiver corrompido, o bot para aqui e não sobrescreve os dados.
+let data;
+
+try {
+  const state = loadDb();
+  data = state.db;
+
+  for (const warning of state.warnings) {
+    console.warn(`⚠️ ${warning}`);
+  }
+
+  if (state.migrated) {
+    console.log('✅ store-data.json verificado e atualizado.');
+  }
+} catch (error) {
+  console.error('❌ Não consegui carregar store-data.json. O bot foi parado para proteger os dados.');
+  console.error(error.message);
+  process.exit(1);
+}
+
+const client = new Client({
+  intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMembers, GatewayIntentBits.GuildMessages]
+});
+
+// =========================================================
+// CATÁLOGO
+// =========================================================
+
+const FRUITS = {
+  mythical: {
+    label: 'Míticas', emoji: '🐉', fruits: [
+      'Gravity', 'Mammoth', 'T-Rex', 'Dough', 'Shadow', 'Venom',
+      'Gas', 'Spirit', 'Tiger', 'Yeti', 'Magnet', 'Control', 'Kitsune', 'Dragon'
+    ]
+  },
+  legendary: {
+    label: 'Lendárias', emoji: '🏆', fruits: [
+      'Quake', 'Buddha', 'Love', 'Creation', 'Spider', 'Sound',
+      'Phoenix', 'Portal', 'Lightning', 'Pain', 'Blizzard'
+    ]
+  },
+  rare: {
+    label: 'Raras', emoji: '💎', fruits: ['Light', 'Rubber', 'Ghost', 'Magma']
+  },
+  uncommon: {
+    label: 'Incomuns', emoji: '🟢', fruits: ['Flame', 'Ice', 'Sand', 'Dark', 'Eagle', 'Diamond']
+  },
+  common: {
+    label: 'Comuns', emoji: '⚪', fruits: ['Rocket', 'Spin', 'Blade', 'Spring', 'Bomb', 'Smoke', 'Spike']
+  }
+};
+
+// =========================================================
+// CARGOS
+// =========================================================
+
+const ROLE_ALIASES = {
+  owner: ['dawnnight owner'],
+  dawn: ['supervisor dawn'],
+  head: ['supervisor head'],
+  admin: ['supervisor admin'],
+  supervisors: ['supervisores ticket on', 'supervisor ticket on'],
+  moderators: ['moderadores ticket on', 'moderador ticket on'],
+  support: ['suporte de duvidas'],
+  recruit: ['recruta'],
+  team: ['equipe staff'],
+  developer: ['dev geral']
+};
+
+const STAFF_ORDER = [
+  'dawn',
+  'head',
+  'admin',
+  'supervisors',
+  'moderators',
+  'support',
+  'recruit',
+  'team'
+];
+
+// =========================================================
+// BANCO DE DADOS
+// =========================================================
+
+// Toda gravação passa pelo db.js: valida antes, copia o estado anterior e grava com segurança.
+function saveData() {
+  saveDb(data);
+}
+
+// Preços confirmados pelo dono da loja; preços das demais frutas ficam editáveis.
+let seededPrices = false;
+for (const [fruit, price] of Object.entries(DEFAULT_PRICES)) {
+  if (data.prices[fruit] === undefined) {
+    data.prices[fruit] = price;
+    seededPrices = true;
+  }
+}
+if (seededPrices) saveData();
+
+function fruitPrice(fruit) {
+  const value = Number(data.prices?.[fruit]);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+function availableAcrossAccounts(fruit) {
+  return ACCOUNT_PRIORITY.reduce(
+    (sum, account) => sum + availableUnits(account, fruit),
+    0
+  );
+}
+
+// =========================================================
+// FUNÇÕES AUXILIARES
+// =========================================================
+
+function norm(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[\[\]{}()|]/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function findRole(guild, key) {
+  const names = ROLE_ALIASES[key] || [];
+  const roles = [...guild.roles.cache.values()];
+
+  for (const alias of names) {
+    const wanted = norm(alias);
+
+    // Correspondência somente exata: nomes parecidos ou cargos como
+    // "Não Supervisor Admin" nunca podem herdar permissões por substring.
+    const match = roles.find(r => norm(r.name) === wanted);
+    if (match) return match;
+  }
+
+  return null;
+}
+
+function rolesFor(guild, keys) {
+  return keys.map(key => findRole(guild, key)).filter(Boolean);
+}
+
+function rankOf(member) {
+  if (member.id === member.guild.ownerId) return -1;
+
+  const ownerRole = findRole(member.guild, 'owner');
+
+  if (ownerRole && member.roles.cache.has(ownerRole.id)) return -1;
+
+  for (let i = 0; i < STAFF_ORDER.length; i++) {
+    const role = findRole(member.guild, STAFF_ORDER[i]);
+
+    if (role && member.roles.cache.has(role.id)) return i;
+  }
+
+  return STAFF_ORDER.length;
+}
+
+function isSalesStaff(member) {
+  return [
+    'owner', 'dawn', 'head', 'admin', 'supervisors', 'moderators'
+  ].some(key => {
+    const role = findRole(member.guild, key);
+    return role && member.roles.cache.has(role.id);
+  }) || member.id === member.guild.ownerId;
+}
+
+function isOrderManager(member) {
+  return [
+    'owner', 'dawn', 'head', 'admin', 'supervisors'
+  ].some(key => {
+    const role = findRole(member.guild, key);
+    return role && member.roles.cache.has(role.id);
+  }) || member.id === member.guild.ownerId;
+}
+
+// O painel de controle total é restrito a Supervisor Admin e níveis acima.
+function isAdminOrAbove(member) {
+  return Boolean(member && rankOf(member) <= STAFF_ORDER.indexOf('admin'));
+}
+
+function isRecognizedStaff(member) {
+  if (!member || member.user?.bot) return false;
+  if (member.id === member.guild.ownerId) return true;
+  return Object.keys(ROLE_ALIASES).some(key => {
+    const role = findRole(member.guild, key);
+    return role && member.roles.cache.has(role.id);
+  });
+}
+
+function staffRoleLabel(member) {
+  for (const key of STAFF_ORDER) {
+    const role = findRole(member.guild, key);
+    if (role && member.roles.cache.has(role.id)) return role.name;
+  }
+  if (member.id === member.guild.ownerId) return 'Dono do servidor';
+  const dev = findRole(member.guild, 'developer');
+  return dev && member.roles.cache.has(dev.id) ? dev.name : 'Equipe';
+}
+
+function isChristmasTheme() {
+  const mode = data.settings?.themeMode || 'auto';
+  if (mode === 'christmas') return true;
+  if (mode === 'classic') return false;
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Sao_Paulo', month: 'numeric', day: 'numeric'
+  }).formatToParts(new Date());
+  const month = Number(parts.find(part => part.type === 'month')?.value);
+  const day = Number(parts.find(part => part.type === 'day')?.value);
+  return month === 12 && day <= 26;
+}
+
+function embed(title, description, color = GOLD) {
+  return new EmbedBuilder()
+    .setColor(color)
+    .setTitle(title)
+    .setDescription(description)
+    .setFooter({ text: 'DAWN STORE • Central de pedidos' })
+    .setTimestamp();
+}
+
+function fruitInfo(name) {
+  for (const [key, group] of Object.entries(FRUITS)) {
+    const match = group.fruits.find(f => norm(f) === norm(name));
+
+    if (match) {
+      return {
+        fruit: match,
+        rarityKey: key,
+        rarity: group.label,
+        emoji: group.emoji
+      };
+    }
+  }
+
+  return null;
+}
+
+// =========================================================
+// ESTOQUE INTELIGENTE
+// =========================================================
+
+function totalUnits(account, fruit) {
+  return Math.max(
+    0,
+    Number(data.inventories?.[account]?.[fruit] || 0)
+  );
+}
+
+function reservedUnits(account, fruit) {
+  return Object.values(data.orders).filter(o =>
+    o.status === 'open' &&
+    o.account === account &&
+    o.fruit === fruit
+  ).length;
+}
+
+function availableUnits(account, fruit) {
+  return Math.max(
+    0,
+    totalUnits(account, fruit) - reservedUnits(account, fruit)
+  );
+}
+
+function chooseAccount(fruit) {
+  // Conta 1 (principal) sempre tem prioridade; Conta 2 é reserva.
+  for (const account of ACCOUNT_PRIORITY) {
+    if (availableUnits(account, fruit) > 0) return account;
+  }
+  return null;
+}
+
+function queueOrders() {
+  return Object.values(data.orders)
+    .filter(order => order.status === 'open' && !order.assignedTo && order.type !== 'doubt')
+    .sort((a, b) => {
+      const timeA = Date.parse(a.createdAt || 0) || 0;
+      const timeB = Date.parse(b.createdAt || 0) || 0;
+      return timeA - timeB || String(a.id).localeCompare(String(b.id));
+    });
+}
+
+function queuePosition(orderId) {
+  const index = queueOrders().findIndex(order => order.id === orderId);
+  return index < 0 ? null : index + 1;
+}
+
+function buildOrderEmbed(order) {
+  const position = queuePosition(order.id);
+  const hoursMessage = isQueueHours()
+    ? `🕐 A equipe está fora do horário de atendimento (${data.settings.queueStartHour}h às ${data.settings.queueEndHour}h, horário de Brasília). Seu pedido fica aguardando na fila.`
+    : '🟢 A equipe pode atender. Os pedidos aguardam um funcionário assumir.';
+  const queueMessage = position
+    ? `📍 **Sua posição atual na fila: ${position}º**. A fila prioriza quem está esperando há mais tempo.`
+    : order.assignedTo
+      ? `🙋 Pedido assumido por <@${order.assignedTo}>.`
+      : 'Aguardando atualização da fila.';
+  const price = fruitPrice(order.fruit);
+  const result = embed(
+    `${isChristmasTheme() ? '🎄' : '🌅'} DAWN STORE | PEDIDO ABERTO`,
+    `Olá <@${order.userId}>! Seu pedido foi criado. A equipe vai combinar a troca dentro do jogo por este canal.\n\n${hoursMessage}\n${queueMessage}`
+  );
+  result.addFields(
+    { name: '🧾 Número do pedido', value: order.id, inline: true },
+    { name: '🍈 Fruta escolhida', value: order.fruit, inline: true },
+    { name: '🏷️ Raridade', value: `${fruitInfo(order.fruit)?.emoji || '🍈'} ${order.rarity || '—'}`, inline: true },
+    { name: '💰 Preço', value: price ? money(price) : 'Em atualização', inline: true },
+    { name: '🤝 Amizade Roblox', value: order.friendConfirmedAt ? '✅ Confirmada pela equipe' : '⏳ Aguardando solicitação e conferência', inline: true },
+    { name: '💳 Pagamento Pix', value: order.pixPaidAt ? '✅ Conferido pela equipe' : order.pixIssuedAt ? '⏳ Aguardando pagamento e comprovante' : '⏳ Ainda não gerado', inline: true },
+    { name: '🔒 Privacidade', value: 'Somente você e a equipe autorizada podem ver este canal.' }
+  );
+  const image = getFruitImage(order.fruit);
+  if (image) result.setThumbnail(image);
+  return result;
+}
+
+async function refreshQueueDisplays(guild) {
+  const waiting = queueOrders();
+  for (const order of waiting) {
+    if (!order.channelId || !order.messageId) continue;
+    const channel = guild.channels.cache.get(order.channelId)
+      || await guild.channels.fetch(order.channelId).catch(() => null);
+    if (!channel?.isTextBased()) continue;
+    const message = await channel.messages.fetch(order.messageId).catch(() => null);
+    if (!message) continue;
+    const components = message.components;
+    await message.edit({ embeds: [buildOrderEmbed(order)], components }).catch(() => {});
+  }
+}
+
+// =========================================================
+// LOGS
+// =========================================================
+
+function staffLogChannel(guild) {
+  const savedId = getLogChannelId(data);
+
+  if (savedId) {
+    const saved = guild.channels.cache.get(savedId);
+
+    if (saved?.isTextBased()) return saved;
+  }
+
+  return guild.channels.cache.find(ch =>
+    ch.type === ChannelType.GuildText &&
+    norm(ch.name) === norm(LOG_CHANNEL_FALLBACK)
+  ) || null;
+}
+
+async function log(guild, messageEmbed) {
+  const channel = staffLogChannel(guild);
+
+  if (channel) {
+    await channel.send({ embeds: [messageEmbed] }).catch(console.error);
+  }
+}
+
+function auditActionLabel(action) {
+  const labels = {
+    order_created: 'Novo pedido aberto',
+    ticket_claimed: 'Pedido assumido',
+    ticket_first_response: 'Primeira resposta no ticket',
+    friend_confirmed: 'Amizade Roblox conferida',
+    pix_issued: 'Cobrança Pix emitida',
+    pix_verified: 'Pagamento Pix conferido manualmente',
+    order_completed: 'Troca concluída',
+    order_cancelled: 'Pedido cancelado',
+    stock_changed: 'Estoque alterado',
+    price_updated: 'Preço atualizado',
+    staff_promoted: 'Funcionário promovido',
+    staff_demoted: 'Funcionário rebaixado',
+    staff_dismissed: 'Funcionário desligado',
+    performance_channel_set: 'Canal de desempenho configurado',
+    community_channel_set: 'Canal da comunidade configurado',
+    theme_changed: 'Tema da loja alterado',
+    giveaway_created: 'Sorteio criado',
+    giveaway_ended: 'Sorteio encerrado',
+    community_event_created: 'Evento da comunidade criado',
+    community_event_ended: 'Evento da comunidade encerrado',
+    suggestion_created: 'Sugestão enviada',
+    suggestion_vote: 'Voto em sugestão',
+    staff_log_channel_set: 'Canal de logs configurado',
+    rating_submitted: 'Avaliação de cliente recebida'
+  };
+  return labels[action] || String(action || 'Atividade registrada');
+}
+
+function recordAudit(guild, action, actorId, details, options = {}) {
+  const entry = appendAuditEntry(data, {
+    action,
+    actorId,
+    targetId: options.targetId || null,
+    orderId: options.orderId || null,
+    guildId: guild?.id || null,
+    details,
+    meta: options.meta || {}
+  });
+
+  // A trilha é persistida localmente antes de tentar publicar no Discord.
+  saveData();
+
+  const channelId = data.settings?.performanceChannelId;
+  if (guild && channelId) {
+    const send = channel => {
+      if (!channel?.isTextBased()) return;
+      const card = embed(
+        `🧾 ${auditActionLabel(entry.action)}`,
+        `${entry.details || 'Sem detalhes adicionais.'}\n` +
+        `**Responsável:** ${entry.actorId ? `<@${entry.actorId}>` : 'Sistema'}\n` +
+        (entry.orderId ? `**Pedido:** ${entry.orderId}` : ''),
+        0x5865F2
+      );
+      channel.send({ embeds: [card], allowedMentions: { parse: [] } }).catch(error => {
+        console.error('Falha ao publicar auditoria no canal configurado:', error.message);
+      });
+    };
+    const cached = guild.channels.cache.get(channelId);
+    if (cached) send(cached);
+    else guild.channels.fetch(channelId).then(send).catch(error => {
+      console.error('Canal de desempenho indisponível:', error.message);
+    });
+  }
+  return entry;
+}
+
+async function configurePrivatePerformanceChannel(guild, channel) {
+  const botMember = await guild.members.fetchMe();
+  const permissions = channel.permissionsFor(botMember);
+  if (!permissions?.has(PermissionFlagsBits.ManageChannels)) {
+    throw new Error('O bot precisa da permissão Gerenciar Canais para proteger o canal.');
+  }
+
+  const leadershipRoles = ['dawn', 'head', 'admin'].map(key => findRole(guild, key));
+  if (leadershipRoles.some(role => !role)) {
+    throw new Error('Não localizei todos os cargos Supervisor Dawn, Supervisor Head e Supervisor Admin. Confira os nomes dos cargos antes de configurar o canal.');
+  }
+
+  // Substitui a lista inteira de overwrites: apenas negar @everyone não basta,
+  // pois permissões antigas de membros ou cargos poderiam continuar liberando acesso.
+  const ownerRole = findRole(guild, 'owner');
+
+  const overwrites = [
+    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    ...leadershipRoles.map(role => ({
+      id: role.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory
+      ]
+    })),
+    ...(ownerRole ? [{
+      id: ownerRole.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory
+      ]
+    }] : []),
+    {
+      id: guild.ownerId,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory
+      ]
+    },
+    {
+      id: client.user.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.EmbedLinks
+      ]
+    }
+  ];
+  // Evita duplicidade em configurações incomuns nas quais o dono também tenha
+  // um cargo com o mesmo ID por dados de teste/mocks.
+  const uniqueOverwrites = [...new Map(overwrites.map(item => [item.id, item])).values()];
+  await channel.permissionOverwrites.set(uniqueOverwrites, 'DAWN STORE: restringir auditoria a Supervisor Admin e superiores');
+}
+
+
+async function fetchStoredMessage(guild, channelId, messageId) {
+  if (!channelId || !messageId) return null;
+  const channel = guild.channels.cache.get(channelId)
+    || await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel?.isTextBased()) return null;
+  const message = await channel.messages.fetch(messageId).catch(() => null);
+  return message ? { channel, message } : null;
+}
+
+function makeFeatureId(prefix) {
+  return `${prefix}-${randomUUID().replace(/-/g, '').slice(0, 16).toUpperCase()}`;
+}
+
+function buildGiveawayEmbed(giveaway) {
+  const ended = giveaway.status === 'ended';
+  const lines = [
+    `🎁 **Prêmio:** ${giveaway.prize}`,
+    `👥 **Participantes:** ${giveaway.entries.length}`,
+    `🏆 **Vencedores:** ${giveaway.winnerCount}`,
+    ended
+      ? `✅ **Encerrado em:** <t:${Math.floor(Date.parse(giveaway.endedAt) / 1000)}:f>`
+      : `⏰ **Termina:** <t:${Math.floor(Date.parse(giveaway.endsAt) / 1000)}:R>`
+  ];
+  if (ended) {
+    lines.push(giveaway.winners?.length
+      ? `🎉 **Resultado:** ${giveaway.winners.map(id => `<@${id}>`).join(', ')}`
+      : '😕 **Resultado:** não houve participantes.');
+  } else {
+    lines.push('Clique no botão para participar. Entrada gratuita; uma participação por pessoa.');
+  }
+  return embed(ended ? '🎁 SORTEIO ENCERRADO' : '🎁 SORTEIO DA DAWN STORE', lines.join('\n'), 0xB93838);
+}
+
+function buildCommunityEventEmbed(event) {
+  const closed = event.status === 'closed';
+  return embed(
+    closed ? '📅 EVENTO ENCERRADO' : '🎉 EVENTO DA COMUNIDADE',
+    `**${event.title}**\n\n${event.description}\n\n` +
+    `🕒 **Quando:** ${event.when}\n` +
+    `✅ **Vão participar:** ${event.attendees.length}\n` +
+    `❌ **Não vão:** ${event.declined.length}\n` +
+    (closed ? '🔒 Inscrições encerradas.' : 'Confirme sua presença nos botões abaixo.'),
+    0x2D9D78
+  );
+}
+
+function buildSuggestionEmbed(suggestion) {
+  return embed(
+    `💡 SUGESTÃO ${suggestion.id}`,
+    `${suggestion.text}
+
+` +
+    `Enviada por <@${suggestion.userId}>
+` +
+    `👍 **Apoios:** ${suggestion.voters.length}
+` +
+    'Apoie uma vez para ajudar a equipe a priorizar as ideias.',
+    0xE5A93D
+  );
+}
+
+async function handleGiveawayJoin(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const id = interaction.customId.split(':')[2];
+  const giveaway = data.giveaways.find(item => item.id === id);
+  if (!giveaway || giveaway.guildId !== interaction.guildId || giveaway.channelId !== interaction.channelId || giveaway.status !== 'active' || Date.parse(giveaway.endsAt) <= Date.now()) {
+    return interaction.editReply({ content: 'Este sorteio não está mais recebendo participantes ou não pertence a este canal.' });
+  }
+  if (giveaway.entries.includes(interaction.user.id)) {
+    return interaction.editReply({ content: 'Você já está participando deste sorteio. 🍀' });
+  }
+  giveaway.entries.push(interaction.user.id);
+  saveData();
+  const stored = await fetchStoredMessage(interaction.guild, giveaway.channelId, giveaway.messageId);
+  if (stored) await stored.message.edit({ embeds: [buildGiveawayEmbed(giveaway)] }).catch(() => {});
+  return interaction.editReply({ content: '✅ Sua participação foi registrada. Boa sorte!' });
+}
+
+async function finishGiveaway(guild, giveaway, actorId = null) {
+  if (!giveaway || giveaway.status !== 'active') return false;
+  if (giveawayLocks.has(giveaway.id)) return false;
+  giveawayLocks.add(giveaway.id);
+  try {
+    giveaway.winners = drawUniqueWinners(giveaway.entries, giveaway.winnerCount);
+    giveaway.status = 'ended';
+    giveaway.endedAt = new Date().toISOString();
+    giveaway.endedBy = actorId;
+    saveData();
+
+    const stored = await fetchStoredMessage(guild, giveaway.channelId, giveaway.messageId);
+    if (stored) {
+      await stored.message.edit({ embeds: [buildGiveawayEmbed(giveaway)], components: [] }).catch(() => {});
+      const winnerText = giveaway.winners.length
+        ? `🎉 Parabéns ${giveaway.winners.map(id => `<@${id}>`).join(', ')}! Vocês ganharam **${giveaway.prize}**.`
+        : `O sorteio de **${giveaway.prize}** foi encerrado sem participantes.`;
+      await stored.channel.send({
+        content: winnerText,
+        allowedMentions: { users: giveaway.winners || [] }
+      }).catch(() => {});
+    }
+
+    recordAudit(guild, 'giveaway_ended', actorId, `Sorteio ${giveaway.id} encerrado; ${giveaway.winners.length} vencedor(es).`, {
+      meta: { giveawayId: giveaway.id, participants: giveaway.entries.length, winners: giveaway.winners.length }
+    });
+    return true;
+  } finally {
+    giveawayLocks.delete(giveaway.id);
+  }
+}
+
+async function processDueGiveaways(clientOrGuild) {
+  const due = data.giveaways.filter(item => item.status === 'active' && Date.parse(item.endsAt) <= Date.now());
+  for (const giveaway of due) {
+    let guild = clientOrGuild;
+    if (clientOrGuild?.guilds?.cache) {
+      guild = clientOrGuild.guilds.cache.get(giveaway.guildId)
+        || await clientOrGuild.guilds.fetch(giveaway.guildId).catch(() => null);
+    }
+    if (guild?.channels) await finishGiveaway(guild, giveaway, null);
+  }
+}
+
+async function handleEventRsvp(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const [, action, id] = interaction.customId.split(':');
+  const event = data.communityEvents.find(item => item.id === id);
+  if (!event || event.guildId !== interaction.guildId || event.channelId !== interaction.channelId || event.status !== 'open') return interaction.editReply({ content: 'Este evento está encerrado ou não existe neste canal.' });
+
+  event.attendees = event.attendees.filter(userId => userId !== interaction.user.id);
+  event.declined = event.declined.filter(userId => userId !== interaction.user.id);
+  if (action === 'join') event.attendees.push(interaction.user.id);
+  else if (action === 'leave') event.declined.push(interaction.user.id);
+  else return interaction.editReply({ content: 'Ação de evento inválida.' });
+
+  saveData();
+  const stored = await fetchStoredMessage(interaction.guild, event.channelId, event.messageId);
+  if (stored) await stored.message.edit({ embeds: [buildCommunityEventEmbed(event)] }).catch(() => {});
+  return interaction.editReply({ content: action === 'join' ? '✅ Presença confirmada!' : 'Registro atualizado. Você marcou que não vai participar.' });
+}
+
+async function handleSuggestionVote(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const id = interaction.customId.split(':')[2];
+  const suggestion = data.suggestions.find(item => item.id === id);
+  if (!suggestion || suggestion.guildId !== interaction.guildId || suggestion.channelId !== interaction.channelId || suggestion.status !== 'open') return interaction.editReply({ content: 'Sugestão não encontrada ou encerrada neste canal.' });
+  if (suggestion.voters.includes(interaction.user.id)) return interaction.editReply({ content: 'Seu apoio já foi contabilizado.' });
+
+  suggestion.voters.push(interaction.user.id);
+  saveData();
+  const stored = await fetchStoredMessage(interaction.guild, suggestion.channelId, suggestion.messageId);
+  if (stored) await stored.message.edit({ embeds: [buildSuggestionEmbed(suggestion)] }).catch(() => {});
+  return interaction.editReply({ content: '👍 Seu apoio foi registrado!' });
+}
+
+async function handleCustomerRating(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const [, scoreRaw, orderId] = interaction.customId.split(':');
+  const score = Number(scoreRaw);
+  const order = data.orders[orderId];
+  if (!order || order.guildId !== interaction.guildId || order.channelId !== interaction.channelId || order.status !== 'completed') return interaction.editReply({ content: 'Este pedido não está disponível para avaliação.' });
+  if (order.userId !== interaction.user.id) return interaction.editReply({ content: 'Somente o cliente deste pedido pode avaliar.' });
+  if (order.ratingAt) return interaction.editReply({ content: 'Você já avaliou este atendimento. Obrigado!' });
+  if (!Number.isInteger(score) || score < 1 || score > 5) return interaction.editReply({ content: 'Nota inválida.' });
+
+  order.ratingAt = new Date().toISOString();
+  order.ratingScore = score;
+  data.ratings.push({
+    orderId,
+    userId: interaction.user.id,
+    staffId: order.assignedTo || order.completedBy || null,
+    score,
+    createdAt: order.ratingAt
+  });
+  saveData();
+  recordAudit(interaction.guild, 'rating_submitted', interaction.user.id, `Cliente avaliou o pedido ${orderId} com ${score}/5.`, {
+    orderId,
+    targetId: order.assignedTo || order.completedBy || null,
+    meta: { score }
+  });
+  await interaction.message.edit({ components: [] }).catch(() => {});
+  return interaction.editReply({ content: `⭐ Obrigado pela avaliação de ${score}/5! Ela ajuda a melhorar a DAWN STORE.` });
+}
+
+function formatStaffPerformance(members, metrics) {
+  const metricById = new Map(metrics.map(item => [item.id, item]));
+  const rows = members.map(member => metricById.get(member.id)).filter(Boolean);
+  const active = rows.filter(item => item.completed || item.firstResponses || item.claimed || item.friendChecks || item.pixVerified);
+  const inactive = rows.filter(item => !item.lastActivityAt);
+  const top = active.slice(0, 8).map((item, index) => {
+    const rating = item.averageRating === null ? 'sem nota' : `${item.averageRating.toFixed(1)}/5 (${item.ratingCount})`;
+    const response = item.averageResponseMinutes === null ? '—' : `${item.averageResponseMinutes.toFixed(0)} min`;
+    return `**${index + 1}.** <@${item.id}> (${item.role}) — ${item.completed} entrega(s), ${item.firstResponses} primeira(s) resposta(s), nota ${rating}, resposta média ${response}`;
+  });
+  return {
+    top: top.length ? top.join('\n') : 'Ainda não há atividade suficiente para montar um ranking confiável.',
+    inactive: inactive.length ? inactive.slice(0, 10).map(item => `<@${item.id}>`).join(', ') : 'Todos possuem alguma atividade registrada no período.'
+  };
+}
+
+// =========================================================
+// CATEGORIAS E PERMISSÕES
+// =========================================================
+
+async function ensureCategory(guild, categoryName, staffRoles) {
+  const overwrites = [
+    {
+      id: guild.roles.everyone.id,
+      deny: [PermissionFlagsBits.ViewChannel]
+    },
+
+    ...staffRoles.map(role => ({
+      id: role.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.EmbedLinks
+      ]
+    })),
+
+    {
+      id: client.user.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.ManageChannels
+      ]
+    }
+  ];
+
+  let category = guild.channels.cache.find(ch =>
+    ch.type === ChannelType.GuildCategory &&
+    ch.name === categoryName
+  );
+
+  if (!category) {
+    category = await guild.channels.create({
+      name: categoryName,
+      type: ChannelType.GuildCategory,
+      permissionOverwrites: overwrites
+    });
+  }
+
+  return category;
+}
+
+function ticketOverwrites(guild, userId, staffRoles) {
+  return [
+    {
+      id: guild.roles.everyone.id,
+      deny: [PermissionFlagsBits.ViewChannel]
+    },
+
+    ...staffRoles.map(role => ({
+      id: role.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.EmbedLinks
+      ]
+    })),
+
+    {
+      id: userId,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.EmbedLinks
+      ]
+    },
+
+    {
+      id: client.user.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.ManageChannels,
+        PermissionFlagsBits.ManageMessages
+      ]
+    }
+  ];
+}
+
+// =========================================================
+// HIERARQUIA E STAFF
+// =========================================================
+
+function isStaffManager(member) {
+  return isOrderManager(member);
+}
+
+function canChangeStaff(actor, target) {
+  return (
+    isStaffManager(actor) &&
+    target.id !== target.guild.ownerId &&
+    rankOf(target) > rankOf(actor)
+  );
+}
+
+async function changeStaff(actor, target, action) {
+  const guild = actor.guild;
+
+  if (!canChangeStaff(actor, target)) {
+    return {
+      ok: false,
+      message: '⛔ Você só pode alterar funcionários abaixo do seu próprio nível.'
+    };
+  }
+
+  const allRoles = STAFF_ORDER
+    .map(key => findRole(guild, key))
+    .filter(Boolean);
+
+  if (allRoles.some(role =>
+    target.roles.cache.has(role.id) && !role.editable
+  )) {
+    return {
+      ok: false,
+      message: '❌ O cargo do bot precisa ficar acima dos cargos que serão alterados.'
+    };
+  }
+
+  let currentRank = rankOf(target);
+
+  if (currentRank >= STAFF_ORDER.length) {
+    currentRank = STAFF_ORDER.length;
+  }
+
+  let newRank;
+
+  if (action === 'promote') {
+    newRank = currentRank - 1;
+  } else if (action === 'demote') {
+    newRank = currentRank + 1;
+  } else {
+    newRank = STAFF_ORDER.length;
+  }
+
+  if (action === 'promote' && newRank < 0) {
+    return {
+      ok: false,
+      message: '⛔ Esse funcionário já está no topo da hierarquia.'
+    };
+  }
+
+  if (newRank <= rankOf(actor)) {
+    return {
+      ok: false,
+      message: '⛔ Você não pode promover alguém ao seu nível ou acima dele.'
+    };
+  }
+
+  const destinationKey =
+    newRank < STAFF_ORDER.length
+      ? STAFF_ORDER[newRank]
+      : null;
+
+  const destinationRole =
+    destinationKey ? findRole(guild, destinationKey) : null;
+
+  if (destinationKey && !destinationRole) {
+    return {
+      ok: false,
+      message: `❌ Não encontrei o cargo ${destinationKey}.`
+    };
+  }
+
+  if (destinationRole && !destinationRole.editable) {
+    return {
+      ok: false,
+      message: '❌ O cargo de destino está acima do cargo do bot.'
+    };
+  }
+
+  const previousRole =
+    currentRank < STAFF_ORDER.length
+      ? findRole(guild, STAFF_ORDER[currentRank])
+      : null;
+
+  try {
+    const remove = allRoles.filter(role =>
+      target.roles.cache.has(role.id) &&
+      role.id !== destinationRole?.id
+    );
+
+    if (remove.length) {
+      await target.roles.remove(
+        remove,
+        `Alteração de equipe por ${actor.user.tag}`
+      );
+    }
+
+    if (
+      destinationRole &&
+      !target.roles.cache.has(destinationRole.id)
+    ) {
+      await target.roles.add(
+        destinationRole,
+        `Alteração de equipe por ${actor.user.tag}`
+      );
+    }
+
+  } catch (error) {
+    console.error('Erro alterando cargo:', error);
+
+    return {
+      ok: false,
+      message: '❌ Falha ao alterar cargos. Confira Gerenciar Cargos e a posição do bot.'
+    };
+  }
+
+  const previousName = previousRole?.name || 'Sem cargo de equipe';
+  const newName = destinationRole?.name || 'Sem cargo de equipe';
+
+  const verb =
+    action === 'promote'
+      ? 'PROMOVIDO'
+      : action === 'demote'
+        ? 'REBAIXADO'
+        : 'DESLIGADO';
+
+  await log(
+    guild,
+    embed(
+      `👥 FUNCIONÁRIO ${verb}`,
+      `Membro: <@${target.id}>\n` +
+      `Responsável: <@${actor.id}>\n` +
+      `Antes: **${previousName}**\n` +
+      `Depois: **${newName}**`
+    )
+  );
+  const auditAction = action === 'promote' ? 'staff_promoted' : action === 'demote' ? 'staff_demoted' : 'staff_dismissed';
+  recordAudit(guild, auditAction, actor.id, `${target.user.tag}: ${previousName} → ${newName}.`, { targetId: target.id });
+
+  return {
+    ok: true,
+    message: `✅ <@${target.id}>: **${previousName}** → **${newName}**.`
+  };
+}
+
+async function publishHierarchy(guild, channel) {
+  await guild.members.fetch();
+
+  const groups = [
+    ['owner', '👑 | Dawnnight-owner'],
+    ['dawn', '🥇 | Supervisor (Dawn)'],
+    ['head', '🥈 | Supervisor (Head)'],
+    ['admin', '🥉 | Supervisor (Admin)'],
+    ['supervisors', '🎖️ | Supervisores (Ticket On)'],
+    ['moderators', '🔨 | Moderadores (Ticket On)'],
+    ['support', '🎫 | Suporte de Dúvidas'],
+    ['recruit', '🔰 | Recruta'],
+    ['team', '🛡️ | Equipe Staff'],
+    ['developer', '💻 | Dev Geral']
+  ];
+
+  const result = embed(
+    '🌅 DAWN STORE | HIERARQUIA OFICIAL',
+    'Cargos e membros atualmente associados a cada função.'
+  );
+
+  for (const [key, label] of groups) {
+    const role = findRole(guild, key);
+
+    if (!role) {
+      result.addFields({
+        name: label,
+        value: '⚠️ Cargo não encontrado.'
+      });
+      continue;
+    }
+
+    const names = [...role.members.values()]
+      .slice(0, 20)
+      .map(m => `• <@${m.id}>`);
+
+    result.addFields({
+      name: label,
+      value: names.length
+        ? names.join('\n')
+        : '• Nenhum membro neste cargo.'
+    });
+  }
+
+  await channel.send({ embeds: [result] });
+}
+
+// =========================================================
+// PEDIDOS: RESERVA, LIBERAÇÃO E ABERTURA
+// =========================================================
+
+// Trava por cliente: impede dois pedidos ao mesmo tempo.
+const creating = new Set();
+
+// Trava por pedido: impede dois cliques simultâneos no mesmo ticket.
+const busyOrders = new Set();
+
+function makeOrderId() {
+  return `DS-${Date.now().toString().slice(-8)}-${randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()}`;
+}
+
+// Devolve a unidade reservada ao estoque, marcando o pedido como cancelado.
+function releaseOrder(orderId, reason, by = 'sistema') {
+  const order = data.orders[orderId];
+
+  if (!order || order.status !== 'open') return false;
+
+  order.status = 'cancelled';
+  order.cancelledBy = by;
+  order.cancelReason = reason;
+  order.cancelledAt = new Date().toISOString();
+
+  saveData();
+
+  return true;
+}
+
+async function openOrder(interaction, info) {
+  const lock = `${interaction.guildId}:${interaction.user.id}`;
+
+  if (creating.has(lock)) {
+    return await interaction.reply({
+      content: '⏳ Seu pedido já está sendo preparado.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  creating.add(lock);
+
+  let orderId = null;
+  let channel = null;
+
+  try {
+    await interaction.deferReply({
+      flags: MessageFlags.Ephemeral
+    });
+
+    const guild = interaction.guild;
+    const user = interaction.user;
+
+    // Daqui até a reserva não há await:
+    // nenhum outro cliente consegue pegar a mesma unidade no meio.
+    const existing = Object.values(data.orders).find(o =>
+      o.guildId === guild.id &&
+      o.userId === user.id &&
+      o.status === 'open' &&
+      o.type !== 'doubt'
+    );
+
+    if (existing) {
+      const ch = existing.channelId
+        ? guild.channels.cache.get(existing.channelId)
+        : null;
+
+      return await interaction.editReply({
+        content: ch
+          ? `Você já possui um pedido aberto: ${ch}`
+          : 'Você já possui um pedido aberto.'
+      });
+    }
+
+    const account = chooseAccount(info.fruit);
+
+    if (!account) {
+      return await interaction.editReply({
+        content: `😕 **${info.fruit}** não consta como disponível no estoque. Nenhum ticket foi criado.`
+      });
+    }
+
+    orderId = makeOrderId();
+
+    // Reserva a unidade antes de qualquer await.
+    data.orders[orderId] = {
+      id: orderId,
+      type: 'trade',
+      guildId: guild.id,
+      channelId: null,
+      messageId: null,
+      userId: user.id,
+      username: user.username,
+      fruit: info.fruit,
+      rarity: info.rarity,
+      account,
+      price: fruitPrice(info.fruit),
+      status: 'open',
+      assignedTo: null,
+      friendConfirmedAt: null,
+      pixIssuedAt: null,
+      pixPaidAt: null,
+      createdAt: new Date().toISOString()
+    };
+
+    try {
+      saveData();
+    } catch (error) {
+      delete data.orders[orderId];
+      orderId = null;
+      throw error;
+    }
+
+    try {
+      await guild.roles.fetch();
+
+      const staffRoles = rolesFor(guild, [
+        'owner',
+        'dawn',
+        'head',
+        'admin',
+        'supervisors',
+        'moderators'
+      ]);
+
+      if (!staffRoles.length) {
+        throw new Error('Cargos autorizados não encontrados.');
+      }
+
+      const category = await ensureCategory(
+        guild,
+        SALES_CATEGORY,
+        staffRoles
+      );
+
+      const safeName =
+        norm(user.username).replace(/\s+/g, '-').slice(0, 16) || 'cliente';
+
+      channel = await guild.channels.create({
+        name: `pedido-${norm(info.fruit).replace(/\s+/g, '-')}-${safeName}`.slice(0, 95),
+        type: ChannelType.GuildText,
+        parent: category.id,
+        topic: `Pedido ${info.fruit} | Cliente ${user.id}`,
+        permissionOverwrites: ticketOverwrites(
+          guild,
+          user.id,
+          staffRoles
+        )
+      });
+
+      const order = data.orders[orderId];
+
+      order.channelId = channel.id;
+      saveData();
+
+      const orderEmbed = buildOrderEmbed(order);
+
+      const controls = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId(`order:claim:${orderId}`)
+          .setLabel('Assumir pedido')
+          .setEmoji('🙋')
+          .setStyle(ButtonStyle.Primary),
+
+        new ButtonBuilder()
+          .setCustomId(`order:friend:${orderId}`)
+          .setLabel('Confirmar amizade')
+          .setEmoji('🤝')
+          .setStyle(ButtonStyle.Secondary),
+
+        new ButtonBuilder()
+          .setCustomId(`order:confirm:${orderId}`)
+          .setLabel('Confirmar troca')
+          .setEmoji('✅')
+          .setStyle(ButtonStyle.Success),
+
+        new ButtonBuilder()
+          .setCustomId(`order:cancel:${orderId}`)
+          .setLabel('Cancelar pedido')
+          .setEmoji('❌')
+          .setStyle(ButtonStyle.Danger)
+      );
+
+      const pingRoles = rolesFor(
+        guild,
+        ['supervisors', 'moderators']
+      ).map(r => r.id);
+
+      const message = await channel.send({
+        content: `<@${user.id}> ${pingRoles.map(id => `<@&${id}>`).join(' ')}`,
+        embeds: [orderEmbed],
+        components: [controls],
+        allowedMentions: {
+          users: [user.id],
+          roles: pingRoles
+        }
+      });
+
+      order.messageId = message.id;
+      saveData();
+      await refreshQueueDisplays(guild);
+
+      await log(
+        guild,
+        embed(
+          '🛒 NOVO PEDIDO',
+          `Pedido **${orderId}** de **${info.fruit}** criado por <@${user.id}>.\n` +
+          `Canal: ${channel}\n` +
+          `Origem interna reservada: **${account}**.`
+        )
+      );
+      recordAudit(guild, 'order_created', user.id, `Pedido ${orderId}: ${info.fruit}; estoque reservado em ${account}.`, {
+        orderId, targetId: user.id, meta: { fruit: info.fruit, account, price: order.price || null }
+      });
+
+      return await interaction.editReply({
+        content: `✅ Pedido **${orderId}** criado: ${channel}`
+      });
+
+    } catch (error) {
+      // Algo falhou depois da reserva: devolve a unidade e apaga o canal, se ele existir.
+      if (orderId) {
+        releaseOrder(orderId, 'falha ao criar o ticket');
+      }
+
+      if (channel) {
+        await channel.delete('Pedido não concluído').catch(console.error);
+      }
+
+      throw error;
+    }
+
+  } catch (error) {
+    console.error('Erro ao abrir pedido:', error);
+
+    await interaction.editReply({
+      content: '❌ Não consegui criar o ticket. Confira as permissões de canais do bot.'
+    }).catch(() => {});
+
+  } finally {
+    creating.delete(lock);
+  }
+}
+
+// =========================================================
+// PAINEL DA LOJA
+// =========================================================
+
+function buildStorePanel() {
+  const christmas = isChristmasTheme();
+  const panel = embed(
+    christmas ? '🎄 DAWN STORE | NATAL MÁGICO' : '🌅 DAWN STORE | CATÁLOGO',
+    christmas
+      ? '🎁 **Temporada de Natal da DAWN STORE!**\nEscolha a raridade e encontre sua próxima fruta.\n\n' +
+        '❄️ Estoque conferido antes de cada pedido.\n' +
+        '🎟️ Acompanhe os sorteios e encontros da comunidade.\n' +
+        '🤝 Atendimento transparente e troca combinada dentro do jogo.'
+      : 'Escolha primeiro a raridade e depois a fruta.\n\n' +
+        '📦 O estoque é verificado antes de criar um pedido.\n' +
+        '🎫 O ticket só abre depois da seleção da fruta.\n' +
+        '🤝 A equipe combina e confirma a troca dentro do jogo.',
+    christmas ? 0xB93838 : GOLD
+  );
+
+  panel.addFields(
+    ...Object.values(FRUITS).map(group => ({
+      name: `${group.emoji} ${group.label}`,
+      value: `${group.fruits.length} opções`,
+      inline: true
+    })),
+    {
+      name: '🕐 Atendimento',
+      value: 'Pedidos podem ser abertos com estoque. Das 13h às 18h, ficam aguardando a equipe na fila.',
+      inline: false
+    },
+    {
+      name: '📦 Estoque',
+      value: 'A Conta 1 tem prioridade; a Conta 2 é usada quando a principal não possui unidades disponíveis.',
+      inline: false
+    }
+  );
+  if (isHttpUrl(STORE_BANNER_URL)) panel.setImage(STORE_BANNER_URL);
+
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId('store:rarity')
+    .setPlaceholder(christmas ? '🎁 Escolha sua raridade' : '🍈 Selecione a raridade')
+    .addOptions(
+      Object.entries(FRUITS).map(([key, group]) => ({
+        label: group.label,
+        value: key,
+        emoji: group.emoji,
+        description: `${group.fruits.length} frutas no catálogo`
+      }))
+    );
+
+  return {
+    embeds: [panel],
+    components: [
+      new ActionRowBuilder().addComponents(menu)
+    ]
+  };
+}
+
+// =========================================================
+// COMANDOS
+// =========================================================
+
+const commands = [
+  new SlashCommandBuilder()
+    .setName('ping')
+    .setDescription('Verifica o funcionamento do bot'),
+
+  new SlashCommandBuilder()
+    .setName('loja')
+    .setDescription('Mostra o catálogo interativo'),
+
+  new SlashCommandBuilder()
+    .setName('ticket-painel')
+    .setDescription('Publica o painel de escolha de frutas')
+    .addChannelOption(o =>
+      o.setName('canal')
+        .setDescription('Canal para publicar o painel')
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(false)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('estoque')
+    .setDescription('Consulta o estoque'),
+
+  new SlashCommandBuilder()
+    .setName('estoque-adicionar')
+    .setDescription('Adiciona unidades ao estoque')
+    .addStringOption(o =>
+      o.setName('fruta')
+        .setDescription('Nome da fruta')
+        .setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName('conta')
+        .setDescription('Conta principal ou alt')
+        .addChoices(
+          { name: 'Conta 1 — Principal', value: 'Conta 1' },
+          { name: 'Conta 2 — Alt', value: 'Conta 2' }
+        )
+        .setRequired(true)
+    )
+    .addIntegerOption(o =>
+      o.setName('quantidade')
+        .setDescription('Quantidade a adicionar')
+        .setMinValue(1)
+        .setMaxValue(99)
+        .setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('estoque-remover')
+    .setDescription('Remove unidades do estoque')
+    .addStringOption(o =>
+      o.setName('fruta')
+        .setDescription('Nome da fruta')
+        .setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName('conta')
+        .setDescription('Conta principal ou alt')
+        .addChoices(
+          { name: 'Conta 1 — Principal', value: 'Conta 1' },
+          { name: 'Conta 2 — Alt', value: 'Conta 2' }
+        )
+        .setRequired(true)
+    )
+    .addIntegerOption(o =>
+      o.setName('quantidade')
+        .setDescription('Quantidade a remover')
+        .setMinValue(1)
+        .setMaxValue(99)
+        .setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('configurar-logs')
+    .setDescription('Configura o canal de logs da equipe')
+    .addChannelOption(o =>
+      o.setName('canal')
+        .setDescription('Canal privado de logs')
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('pedidos')
+    .setDescription('Lista pedidos abertos'),
+
+  new SlashCommandBuilder()
+    .setName('fila')
+    .setDescription('Mostra a fila de pedidos por ordem de chegada'),
+
+  new SlashCommandBuilder()
+    .setName('status-loja')
+    .setDescription('Mostra o horário e o estado do atendimento'),
+
+  new SlashCommandBuilder()
+    .setName('relatorio')
+    .setDescription('Mostra um resumo de pedidos e vendas'),
+
+  new SlashCommandBuilder()
+    .setName('chave-pix')
+    .setDescription('Gera a cobrança Pix do pedido aberto neste ticket'),
+
+  new SlashCommandBuilder()
+    .setName('preco-definir')
+    .setDescription('Define o preço de uma fruta (máximo R$ 1.000)')
+    .addStringOption(o => o
+      .setName('fruta')
+      .setDescription('Nome da fruta')
+      .setRequired(true)
+    )
+    .addIntegerOption(o => o
+      .setName('valor')
+      .setDescription('Preço em reais, de 1 a 1.000')
+      .setMinValue(1)
+      .setMaxValue(MAX_FRUIT_PRICE)
+      .setRequired(true)
+    ),
+    
+  new SlashCommandBuilder()
+    .setName('hierarquia')
+    .setDescription('Publica cargos e nomes dos membros')
+    .addChannelOption(o =>
+      o.setName('canal')
+        .setDescription('Canal para publicar')
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(false)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('staff-painel')
+    .setDescription('Publica o painel de gerenciamento')
+    .addChannelOption(o =>
+      o.setName('canal')
+        .setDescription('Canal para publicar')
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(false)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('staff-promover')
+    .setDescription('Promove um membro um nível')
+    .addUserOption(o =>
+      o.setName('membro')
+        .setDescription('Funcionário')
+        .setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('staff-rebaixar')
+    .setDescription('Rebaixa um membro um nível')
+    .addUserOption(o =>
+      o.setName('membro')
+        .setDescription('Funcionário')
+        .setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('staff-demitir')
+    .setDescription('Remove os cargos da equipe')
+    .addUserOption(o =>
+      o.setName('membro')
+        .setDescription('Funcionário')
+        .setRequired(true)
+    ),
+
+  new SlashCommandBuilder()
+    .setName('configurar-desempenho')
+    .setDescription('Define e protege o canal privado de auditoria')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal privado desempenho-geral').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName('configurar-comunidade')
+    .setDescription('Define o canal público de eventos e sugestões')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal da comunidade').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName('registro-geral')
+    .setDescription('Mostra o painel completo de controle da loja'),
+
+  new SlashCommandBuilder()
+    .setName('auditoria')
+    .setDescription('Consulta os últimos registros internos da loja')
+    .addIntegerOption(o => o.setName('quantidade').setDescription('Quantidade de registros (5 a 20)').setMinValue(5).setMaxValue(20).setRequired(false)),
+
+  new SlashCommandBuilder()
+    .setName('desempenho')
+    .setDescription('Compara atividade objetiva da equipe')
+    .addStringOption(o => o.setName('periodo').setDescription('Período da análise').addChoices(
+      { name: 'Últimos 7 dias', value: '7' },
+      { name: 'Últimos 30 dias', value: '30' },
+      { name: 'Últimos 90 dias', value: '90' },
+      { name: 'Todo o histórico', value: 'all' }
+    ).setRequired(false)),
+
+  new SlashCommandBuilder()
+    .setName('tema-loja')
+    .setDescription('Escolhe o tema visual da loja')
+    .addStringOption(o => o.setName('modo').setDescription('Tema da loja').addChoices(
+      { name: 'Automático (Natal em dezembro)', value: 'auto' },
+      { name: 'Natal', value: 'christmas' },
+      { name: 'Clássico', value: 'classic' }
+    ).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName('sorteio-criar')
+    .setDescription('Cria um sorteio gratuito para a comunidade')
+    .addStringOption(o => o.setName('premio').setDescription('Prêmio do sorteio').setMaxLength(150).setRequired(true))
+    .addIntegerOption(o => o.setName('horas').setDescription('Duração em horas (1 a 168)').setMinValue(1).setMaxValue(168).setRequired(true))
+    .addIntegerOption(o => o.setName('vencedores').setDescription('Número de vencedores (1 a 5)').setMinValue(1).setMaxValue(5).setRequired(true))
+    .addChannelOption(o => o.setName('canal').setDescription('Canal para publicar').addChannelTypes(ChannelType.GuildText).setRequired(false)),
+
+  new SlashCommandBuilder()
+    .setName('sorteio-encerrar')
+    .setDescription('Encerra um sorteio antes do prazo')
+    .addStringOption(o => o.setName('id').setDescription('ID exibido no sorteio').setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName('evento-criar')
+    .setDescription('Publica um encontro ou atividade da comunidade')
+    .addStringOption(o => o.setName('titulo').setDescription('Nome do evento').setMaxLength(100).setRequired(true))
+    .addStringOption(o => o.setName('quando').setDescription('Data e horário, por exemplo sábado às 20h').setMaxLength(100).setRequired(true))
+    .addStringOption(o => o.setName('descricao').setDescription('O que vai acontecer').setMaxLength(800).setRequired(true))
+    .addChannelOption(o => o.setName('canal').setDescription('Canal para publicar').addChannelTypes(ChannelType.GuildText).setRequired(false)),
+
+  new SlashCommandBuilder()
+    .setName('evento-encerrar')
+    .setDescription('Encerra as confirmações de um evento')
+    .addStringOption(o => o.setName('id').setDescription('ID do evento').setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName('sugestao')
+    .setDescription('Envia uma ideia para a comunidade votar')
+    .addStringOption(o => o.setName('ideia').setDescription('Sua sugestão para a DAWN STORE').setMaxLength(800).setRequired(true))
+];
+
+// =========================================================
+// PIX: cobrança criada pela equipe e pagamento conferido manualmente
+// =========================================================
+
+async function handlePixButton(interaction) {
+  const [, action, orderId] = interaction.customId.split(':');
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const member = await interaction.guild.members.fetch(interaction.user.id);
+  const order = data.orders[orderId];
+  if (!order || order.channelId !== interaction.channelId || order.status !== 'open') {
+    return await interaction.editReply({ content: 'Pedido não encontrado ou já encerrado.' });
+  }
+  if (!isSalesStaff(member)) {
+    return await interaction.editReply({ content: 'Somente a equipe pode confirmar o recebimento do Pix.' });
+  }
+  if (order.assignedTo && order.assignedTo !== interaction.user.id && !isOrderManager(member)) {
+    return await interaction.editReply({ content: `Este pedido está sob responsabilidade de <@${order.assignedTo}>. Um supervisor pode conferir o Pix no lugar dele.` });
+  }
+  if (action === 'paid') {
+    if (!order.pixIssuedAt) {
+      return await interaction.editReply({ content: 'Gere a cobrança Pix antes de confirmar o pagamento.' });
+    }
+    if (order.pixPaidAt) {
+      return await interaction.editReply({ content: 'Este Pix já foi marcado como conferido.' });
+    }
+    order.pixPaidAt = new Date().toISOString();
+    order.pixPaidBy = interaction.user.id;
+    saveData();
+    recordAudit(interaction.guild, 'pix_verified', interaction.user.id, `Pix do pedido ${order.id} conferido manualmente.`, {
+      orderId: order.id, targetId: order.userId, meta: { amount: order.price || null }
+    });
+    await interaction.message.edit({ components: [] }).catch(() => {});
+    const orderMessage = order.messageId
+      ? await interaction.channel.messages.fetch(order.messageId).catch(() => null)
+      : null;
+    if (orderMessage) await orderMessage.edit({ embeds: [buildOrderEmbed(order)] }).catch(() => {});
+    await log(interaction.guild, embed('💸 PIX CONFERIDO', `Pedido **${order.id}** (${order.fruit}) teve o pagamento conferido por <@${interaction.user.id}>.`));
+    await refreshQueueDisplays(interaction.guild);
+    return await interaction.editReply({ content: '✅ Pagamento marcado como conferido manualmente.' });
+  }
+  return await interaction.editReply({ content: 'Ação Pix desconhecida.' });
+}
+
+async function handlePixProductSelect(interaction) {
+  const [, , orderId] = interaction.customId.split(':');
+  await interaction.deferUpdate();
+  const member = await interaction.guild.members.fetch(interaction.user.id);
+  if (!isSalesStaff(member)) {
+    return await interaction.editReply({ content: 'Somente a equipe pode gerar cobranças Pix.', components: [] });
+  }
+  const order = data.orders[orderId];
+  if (!order || order.channelId !== interaction.channelId || order.status !== 'open') {
+    return await interaction.editReply({ content: 'Pedido não encontrado ou já encerrado.', components: [] });
+  }
+  if (order.assignedTo && order.assignedTo !== interaction.user.id && !isOrderManager(member)) {
+    return await interaction.editReply({ content: `Este pedido está sob responsabilidade de <@${order.assignedTo}>.`, components: [] });
+  }
+  if (!order.friendConfirmedAt) {
+    return await interaction.editReply({ content: 'Antes do Pix, a equipe precisa conferir a solicitação de amizade Roblox no botão “Confirmar amizade”.', components: [] });
+  }
+  if (order.pixIssuedAt) {
+    return await interaction.editReply({ content: 'Já existe uma cobrança Pix emitida para este pedido. Confira a mensagem anterior para evitar pagamento duplicado.', components: [] });
+  }
+  const selectedFruit = interaction.values[0];
+  if (selectedFruit !== order.fruit) {
+    return await interaction.editReply({ content: 'A fruta selecionada não corresponde a este pedido.', components: [] });
+  }
+  const price = Number.isFinite(Number(order.price)) && Number(order.price) > 0
+    ? Number(order.price)
+    : fruitPrice(order.fruit);
+  const pixKey = process.env.PIX_KEY;
+  const pixHolder = String(process.env.PIX_HOLDER || '').trim();
+  if (!price) {
+    return await interaction.editReply({ content: 'Esta fruta ainda está sem preço cadastrado. Um supervisor pode usar /preco-definir.', components: [] });
+  }
+  if (!pixKey || !pixHolder) {
+    return await interaction.editReply({ content: 'Os dados Pix estão incompletos. O dono deve preencher PIX_KEY e PIX_HOLDER no .env do bot.', components: [] });
+  }
+  // Marca a emissão antes do envio para bloquear cliques simultâneos.
+  // Se o Discord rejeitar a mensagem, o estado é revertido e o staff pode tentar de novo.
+  order.price = price;
+  order.pixIssuedAt = new Date().toISOString();
+  order.pixIssuedBy = interaction.user.id;
+  saveData();
+
+  const payment = embed(
+    '💸 DAWN STORE | PAGAMENTO VIA PIX',
+    `Olá <@${order.userId}>! Use os dados abaixo para pagar seu pedido. Depois, envie o comprovante neste ticket. A equipe fará a conferência manual.`
+  );
+  payment.addFields(
+    { name: '🍈 Produto', value: order.fruit, inline: true },
+    { name: '💰 Valor', value: money(price), inline: true },
+    { name: '👤 Titular', value: pixHolder.slice(0, 100), inline: true },
+    { name: '🔑 Chave Pix', value: `\`${String(pixKey).slice(0, 200)}\``, inline: false },
+    { name: '📎 Comprovante', value: 'Envie a imagem ou PDF do comprovante aqui no ticket. Não envie dados bancários de terceiros.' }
+  );
+  const buttons = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`pix:paid:${order.id}`)
+      .setLabel('Marcar Pix conferido')
+      .setEmoji('✅')
+      .setStyle(ButtonStyle.Success)
+  );
+  try {
+    await interaction.channel.send({
+      content: `<@${order.userId}>`,
+      embeds: [payment],
+      components: [buttons],
+      allowedMentions: { users: [order.userId] }
+    });
+  } catch (error) {
+    order.pixIssuedAt = null;
+    order.pixIssuedBy = null;
+    saveData();
+    console.error('Falha ao enviar cobrança Pix:', error.message);
+    return await interaction.editReply({ content: '❌ Não consegui publicar a cobrança no ticket. Nenhum Pix foi emitido; confira as permissões e tente novamente.', components: [] });
+  }
+  recordAudit(interaction.guild, 'pix_issued', interaction.user.id, `Cobrança Pix emitida para o pedido ${order.id}.`, {
+    orderId: order.id, targetId: order.userId, meta: { amount: price, fruit: order.fruit }
+  });
+  await refreshQueueDisplays(interaction.guild);
+  return await interaction.editReply({ content: `✅ Cobrança de ${money(price)} enviada no ticket.`, components: [] });
+}
+
+// =========================================================
+// BOTÕES DOS PEDIDOS
+// =========================================================
+
+async function handleOrderButton(interaction) {
+  const [, action, orderId] = interaction.customId.split(':');
+
+  // Clique duplo: o segundo recebe este aviso em vez de baixar o estoque de novo.
+  if (busyOrders.has(orderId)) {
+    return await interaction.reply({
+      content: '⏳ Este pedido já está sendo atualizado. Aguarde um instante.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  busyOrders.add(orderId);
+
+  try {
+    // Responde logo, para o botão não expirar enquanto o bot trabalha.
+    await interaction.deferReply({
+      flags: MessageFlags.Ephemeral
+    });
+
+    const member = await interaction.guild.members.fetch(
+      interaction.user.id
+    );
+
+    // Lê o pedido só depois das esperas, para pegar o estado mais recente.
+    const order = data.orders[orderId];
+
+    if (!order || order.channelId !== interaction.channelId) {
+      return await interaction.editReply({
+        content: 'Pedido não encontrado neste canal.'
+      });
+    }
+
+    if (order.status !== 'open') {
+      return await interaction.editReply({
+        content: 'Este pedido já foi encerrado.'
+      });
+    }
+
+    const staff = isSalesStaff(member);
+    const isCustomer = order.userId === interaction.user.id;
+
+    if (action === 'claim') {
+      if (!staff) {
+        return await interaction.editReply({
+          content: 'Somente Moderadores (Ticket On) e cargos superiores podem assumir pedidos.'
+        });
+      }
+
+      if (order.assignedTo && order.assignedTo !== interaction.user.id) {
+        return await interaction.editReply({
+          content: `Este pedido já foi assumido por <@${order.assignedTo}>.`
+        });
+      }
+
+      order.assignedTo = interaction.user.id;
+      order.claimedAt = new Date().toISOString();
+
+      saveData();
+      recordAudit(interaction.guild, 'ticket_claimed', interaction.user.id, `Pedido ${orderId} assumido por <@${interaction.user.id}>.`, { orderId, meta: { fruit: order.fruit } });
+      const orderMessage = order.messageId
+        ? await interaction.channel.messages.fetch(order.messageId).catch(() => null)
+        : null;
+      if (orderMessage) {
+        await orderMessage.edit({ embeds: [buildOrderEmbed(order)] }).catch(() => {});
+      }
+      await refreshQueueDisplays(interaction.guild);
+
+      await log(
+        interaction.guild,
+        embed(
+          '🙋 PEDIDO ASSUMIDO',
+          `Pedido **${orderId}** assumido por <@${interaction.user.id}>.`
+        )
+      );
+
+      return await interaction.editReply({
+        content: `✅ Você assumiu o pedido **${orderId}**.`
+      });
+    }
+
+    if (action === 'friend') {
+      if (!staff) {
+        return await interaction.editReply({
+          content: 'Somente a equipe pode confirmar que a solicitação de amizade foi aceita.'
+        });
+      }
+      if (order.assignedTo && order.assignedTo !== interaction.user.id && !isOrderManager(member)) {
+        return await interaction.editReply({ content: `Este pedido está sob responsabilidade de <@${order.assignedTo}>.` });
+      }
+      if (order.friendConfirmedAt) {
+        return await interaction.editReply({ content: 'A amizade já foi confirmada neste pedido.' });
+      }
+      order.friendConfirmedAt = new Date().toISOString();
+      order.friendConfirmedBy = interaction.user.id;
+      saveData();
+      recordAudit(interaction.guild, 'friend_confirmed', interaction.user.id, `Amizade Roblox do pedido ${orderId} conferida.`, { orderId, targetId: order.userId });
+      await log(interaction.guild, embed('🤝 AMIZADE CONFIRMADA', `A equipe confirmou a amizade Roblox do pedido **${orderId}**.`));
+      await interaction.message.edit({ embeds: [buildOrderEmbed(order)] }).catch(() => {});
+      return await interaction.editReply({ content: '✅ Amizade confirmada. Agora a equipe pode gerar a cobrança com /chave-pix.' });
+    }
+
+    if (action === 'confirm') {
+      if (!staff) {
+        return await interaction.editReply({
+          content: 'Somente a equipe autorizada pode confirmar que a troca foi concluída.'
+        });
+      }
+
+      if (
+        order.assignedTo &&
+        order.assignedTo !== interaction.user.id &&
+        !isOrderManager(member)
+      ) {
+        return await interaction.editReply({
+          content: `Este pedido está sob responsabilidade de <@${order.assignedTo}>. Um supervisor pode confirmar no lugar dele.`
+        });
+      }
+
+      if (!order.friendConfirmedAt) {
+        return await interaction.editReply({ content: '⛔ Confirme a solicitação de amizade Roblox antes de concluir a troca.' });
+      }
+      if (!order.pixPaidAt) {
+        return await interaction.editReply({ content: '⛔ O pagamento Pix ainda não foi conferido pela equipe.' });
+      }
+
+      const amount = totalUnits(order.account, order.fruit);
+
+      if (amount < 1) {
+        return await interaction.editReply({
+          content: 'O registro de estoque não tem mais essa unidade. Confira o estoque antes de confirmar.'
+        });
+      }
+
+      // Tudo que muda o estado acontece antes do primeiro await.
+      const remaining = amount - 1;
+
+      if (remaining > 0) {
+        data.inventories[order.account][order.fruit] = remaining;
+      } else {
+        delete data.inventories[order.account][order.fruit];
+      }
+
+      order.status = 'completed';
+      order.completedBy = interaction.user.id;
+      order.completedAt = new Date().toISOString();
+
+      saveData();
+      recordAudit(interaction.guild, 'order_completed', interaction.user.id, `Pedido ${orderId} de ${order.fruit} concluído.`, {
+        orderId, targetId: order.userId, meta: { fruit: order.fruit, amount: order.price || null, assignedTo: order.assignedTo || interaction.user.id, confirmedBy: interaction.user.id }
+      });
+      await refreshQueueDisplays(interaction.guild);
+
+      await interaction.channel.permissionOverwrites.edit(
+        order.userId,
+        {
+          SendMessages: false,
+          AttachFiles: false
+        }
+      ).catch(console.error);
+
+      await interaction.channel.setName(
+        `concluido-${interaction.channel.name}`.slice(0, 95)
+      ).catch(console.error);
+
+      await interaction.message.edit({
+        components: []
+      }).catch(console.error);
+
+      const ratingRow = new ActionRowBuilder().addComponents(
+        ...[1, 2, 3, 4, 5].map(score => new ButtonBuilder()
+          .setCustomId(`rating:${score}:${orderId}`)
+          .setLabel(String(score))
+          .setEmoji('⭐')
+          .setStyle(score >= 4 ? ButtonStyle.Success : score <= 2 ? ButtonStyle.Danger : ButtonStyle.Secondary))
+      );
+      await interaction.channel.send({
+        content: `<@${order.userId}>`,
+        embeds: [
+          embed(
+            '✅ TROCA CONCLUÍDA',
+            `A equipe confirmou a conclusão do pedido **${orderId}**. Obrigado por utilizar a DAWN STORE!\n\nAvalie o atendimento de 1 a 5 estrelas; somente você pode registrar a nota deste pedido.`
+          )
+        ],
+        components: [ratingRow],
+        allowedMentions: { users: [order.userId] }
+      }).catch(console.error);
+
+      await log(
+        interaction.guild,
+        embed(
+          '✅ TROCA CONFIRMADA',
+          `Pedido **${orderId}** de **${order.fruit}** concluído por <@${interaction.user.id}>.\n` +
+          `Unidade baixada do estoque interno **${order.account}**.`
+        )
+      );
+
+      return await interaction.editReply({
+        content: '✅ Troca confirmada. O estoque foi atualizado e o pedido foi concluído.'
+      });
+    }
+
+    if (action === 'cancel') {
+      if (!isCustomer && !staff) {
+        return await interaction.editReply({
+          content: 'Você não tem permissão para cancelar este pedido.'
+        });
+      }
+      if (staff && order.assignedTo && order.assignedTo !== interaction.user.id && !isOrderManager(member)) {
+        return await interaction.editReply({ content: `Este pedido está sob responsabilidade de <@${order.assignedTo}>.` });
+      }
+
+      order.status = 'cancelled';
+      order.cancelledBy = interaction.user.id;
+      order.cancelledAt = new Date().toISOString();
+
+      saveData();
+      recordAudit(interaction.guild, 'order_cancelled', interaction.user.id, `Pedido ${orderId} cancelado.`, { orderId, targetId: order.userId, meta: { fruit: order.fruit } });
+      await refreshQueueDisplays(interaction.guild);
+
+      await interaction.channel.permissionOverwrites.edit(
+        order.userId,
+        {
+          SendMessages: false,
+          AttachFiles: false
+        }
+      ).catch(console.error);
+
+      await interaction.channel.setName(
+        `cancelado-${interaction.channel.name}`.slice(0, 95)
+      ).catch(console.error);
+
+      await interaction.message.edit({
+        components: []
+      }).catch(console.error);
+
+      await log(
+        interaction.guild,
+        embed(
+          '❌ PEDIDO CANCELADO',
+          `Pedido **${orderId}** cancelado por <@${interaction.user.id}>. A reserva foi liberada.`
+        )
+      );
+
+      return await interaction.editReply({
+        content: '❌ Pedido cancelado. A unidade reservada voltou a ficar disponível no estoque.'
+      });
+    }
+
+    return await interaction.editReply({
+      content: 'Ação desconhecida.'
+    });
+
+  } finally {
+    busyOrders.delete(orderId);
+  }
+}
+
+// =========================================================
+// INICIALIZAÇÃO
+// =========================================================
+
+client.once(Events.ClientReady, async bot => {
+  console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+  console.log(`🌅 DAWN STORE BOT | ${bot.user.tag}`);
+  console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+
+  const rest = new REST({ version: '10' })
+    .setToken(DISCORD_TOKEN);
+
+  try {
+    // Registra somente os comandos deste servidor; não apaga comandos globais
+    // que possam pertencer a outras integrações do aplicativo.
+    await rest.put(
+      Routes.applicationGuildCommands(CLIENT_ID, GUILD_ID),
+      {
+        body: commands.map(command => command.toJSON())
+      }
+    );
+
+    console.log('✅ Comandos registrados no servidor!');
+    console.log('✅ Catálogo, reservas e pedidos carregados!');
+
+  } catch (error) {
+    console.error('❌ Erro ao registrar comandos:', error);
+  }
+});
+
+// Se o canal de um ticket for apagado, o pedido é cancelado e a unidade volta ao estoque.
+client.on(Events.ChannelDelete, channel => {
+  const order = Object.values(data.orders).find(o =>
+    o.channelId === channel.id &&
+    o.status === 'open'
+  );
+
+  if (!order) return;
+
+  try {
+    const released = releaseOrder(order.id, 'canal do ticket apagado', 'canal apagado');
+    if (released) {
+      recordAudit(channel.guild, 'order_cancelled', null, `Pedido ${order.id} cancelado pelo sistema porque o canal do ticket foi apagado; reserva liberada.`, {
+        orderId: order.id, targetId: order.userId, meta: { fruit: order.fruit, reason: 'channel_deleted' }
+      });
+    }
+  } catch (error) {
+    console.error('Erro liberando pedido de canal apagado:', error);
+    return;
+  }
+
+  if (channel.guild) {
+    refreshQueueDisplays(channel.guild).catch(console.error);
+    log(
+      channel.guild,
+      embed(
+        '🗑️ PEDIDO LIBERADO',
+        `O canal do pedido **${order.id}** foi apagado. A reserva de **${order.fruit}** em **${order.account}** foi liberada.`
+      )
+    ).catch(console.error);
+  }
+});
+
+// =========================================================
+// INTERAÇÕES
+// =========================================================
+
+client.on(Events.InteractionCreate, async interaction => {
+  try {
+
+    // AÇÕES PÚBLICAS DE COMUNIDADE E AVALIAÇÃO
+    if (interaction.isButton() && interaction.customId.startsWith('giveaway:join:')) {
+      return await handleGiveawayJoin(interaction);
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('event:')) {
+      return await handleEventRsvp(interaction);
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('suggestion:vote:')) {
+      return await handleSuggestionVote(interaction);
+    }
+    if (interaction.isButton() && interaction.customId.startsWith('rating:')) {
+      return await handleCustomerRating(interaction);
+    }
+
+    // PAINEL STAFF
+
+    if (
+      interaction.isButton() &&
+      interaction.customId.startsWith('staff:')
+    ) {
+      const action = interaction.customId.split(':')[1];
+
+      const actor = await interaction.guild.members.fetch(
+        interaction.user.id
+      );
+
+      if (!isStaffManager(actor)) {
+        return await interaction.reply({
+          content: '⛔ Somente supervisores autorizados podem gerenciar a equipe.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const labels = {
+        promote: 'Selecione quem deseja promover',
+        demote: 'Selecione quem deseja rebaixar',
+        dismiss: 'Selecione quem deseja desligar'
+      };
+
+      const picker = new UserSelectMenuBuilder()
+        .setCustomId(`staff-select:${action}`)
+        .setPlaceholder(labels[action])
+        .setMinValues(1)
+        .setMaxValues(1);
+
+      return await interaction.reply({
+        content: labels[action],
+        components: [
+          new ActionRowBuilder().addComponents(picker)
+        ],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (
+      interaction.isUserSelectMenu() &&
+      interaction.customId.startsWith('staff-select:')
+    ) {
+      await interaction.deferUpdate();
+
+      const action = interaction.customId.split(':')[1];
+
+      const actor = await interaction.guild.members.fetch(
+        interaction.user.id
+      );
+
+      const target = await interaction.guild.members.fetch(
+        interaction.values[0]
+      ).catch(() => null);
+
+      if (!target) {
+        return await interaction.editReply({
+          content: 'Membro não encontrado.',
+          components: []
+        });
+      }
+
+      const result = await changeStaff(actor, target, action);
+
+      return await interaction.editReply({
+        content: result.message,
+        components: [],
+        allowedMentions: {
+          users: [target.id]
+        }
+      });
+    }
+
+    // ESCOLHA DA RARIDADE
+
+    if (
+      interaction.isStringSelectMenu() &&
+      interaction.customId === 'store:rarity'
+    ) {
+      const group = FRUITS[interaction.values[0]];
+
+      if (!group) {
+        return await interaction.reply({
+          content: 'Raridade inválida.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const menu = new StringSelectMenuBuilder()
+        .setCustomId(`store:fruit:${interaction.values[0]}`)
+        .setPlaceholder(`Escolha uma fruta ${group.label.toLowerCase()}`)
+        .addOptions(
+          group.fruits.map(fruit => {
+            const available = availableAcrossAccounts(fruit);
+            const price = fruitPrice(fruit);
+            const description = `${price ? money(price) : 'Preço em atualização'} • ${available} disponível(is)`;
+            return {
+              label: fruit,
+              value: fruit,
+              description: description.slice(0, 100),
+              default: false,
+              disabled: available < 1
+            };
+          })
+        );
+
+      return await interaction.reply({
+        embeds: [
+          embed(
+            `${group.emoji} FRUTAS ${group.label.toUpperCase()}`,
+            'Escolha a fruta desejada. O ticket só será criado depois da verificação do estoque.'
+          )
+        ],
+        components: [
+          new ActionRowBuilder().addComponents(menu)
+        ],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    // ESCOLHA DA FRUTA
+
+    if (
+      interaction.isStringSelectMenu() &&
+      interaction.customId.startsWith('store:fruit:')
+    ) {
+      const rarityKey = interaction.customId.split(':')[2];
+      const fruit = interaction.values[0];
+
+      if (!FRUITS[rarityKey]?.fruits.includes(fruit)) {
+        return await interaction.reply({
+          content: 'Fruta inválida para essa raridade.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      return await openOrder(interaction, fruitInfo(fruit));
+    }
+
+    // MENU DE COBRANÇA PIX
+    if (interaction.isStringSelectMenu() && interaction.customId.startsWith('pix:product:')) {
+      return await handlePixProductSelect(interaction);
+    }
+
+    // BOTÃO DE CONFERÊNCIA PIX
+    if (interaction.isButton() && interaction.customId.startsWith('pix:')) {
+      return await handlePixButton(interaction);
+    }
+
+    // BOTÕES DOS PEDIDOS
+
+    if (
+      interaction.isButton() &&
+      interaction.customId.startsWith('order:')
+    ) {
+      return await handleOrderButton(interaction);
+    }
+
+    if (!interaction.isChatInputCommand()) return;
+
+    const command = interaction.commandName;
+    const guild = interaction.guild;
+
+    const member = guild
+      ? await guild.members.fetch(interaction.user.id)
+      : null;
+
+    // PING
+
+    if (command === 'ping') {
+      return await interaction.reply({
+        content: `🏓 Pong! ${client.ws.ping} ms`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    // LOJA
+
+    if (command === 'loja') {
+      return await interaction.reply(buildStorePanel());
+    }
+
+    // PUBLICAR PAINEL DE COMPRA
+
+    if (command === 'ticket-painel') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({
+          content: '⛔ Somente supervisores autorizados podem publicar o painel.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const channel =
+        interaction.options.getChannel('canal') ||
+        interaction.channel;
+
+      await channel.send(buildStorePanel());
+
+      return await interaction.reply({
+        content: `✅ Painel publicado em ${channel}.`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    // PUBLICAR HIERARQUIA
+
+    if (command === 'hierarquia') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({
+          content: '⛔ Somente supervisores autorizados podem publicar a hierarquia.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const channel =
+        interaction.options.getChannel('canal') ||
+        interaction.channel;
+
+      await publishHierarchy(guild, channel);
+
+      return await interaction.reply({
+        content: `✅ Hierarquia publicada em ${channel}, incluindo os nomes dos membros.`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    // PAINEL STAFF
+
+    if (command === 'staff-painel') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({
+          content: '⛔ Somente supervisores autorizados podem publicar o painel da equipe.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const channel =
+        interaction.options.getChannel('canal') ||
+        interaction.channel;
+
+      const panel = embed(
+        '👑 DAWN STAFF CENTER',
+        'Use os botões para gerenciar a equipe.\n\n' +
+        '⬆️ Promover • ⬇️ Rebaixar • 🚫 Desligar funcionário.\n\n' +
+        'As ações são limitadas pela hierarquia e registradas no canal de logs.'
+      );
+
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('staff:promote')
+          .setLabel('Promover')
+          .setEmoji('⬆️')
+          .setStyle(ButtonStyle.Success),
+
+        new ButtonBuilder()
+          .setCustomId('staff:demote')
+          .setLabel('Rebaixar')
+          .setEmoji('⬇️')
+          .setStyle(ButtonStyle.Secondary),
+
+        new ButtonBuilder()
+          .setCustomId('staff:dismiss')
+          .setLabel('Desligar')
+          .setEmoji('🚫')
+          .setStyle(ButtonStyle.Danger)
+      );
+
+      await channel.send({
+        embeds: [panel],
+        components: [row]
+      });
+
+      return await interaction.reply({
+        content: `✅ Painel da equipe publicado em ${channel}.`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    // COMANDOS DE FUNCIONÁRIOS
+
+    if (
+      [
+        'staff-promover',
+        'staff-rebaixar',
+        'staff-demitir'
+      ].includes(command)
+    ) {
+      const targetUser = interaction.options.getUser(
+        'membro',
+        true
+      );
+
+      const target = await guild.members.fetch(
+        targetUser.id
+      ).catch(() => null);
+
+      if (!target) {
+        return await interaction.reply({
+          content: 'Membro não encontrado.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const action =
+        command === 'staff-promover'
+          ? 'promote'
+          : command === 'staff-rebaixar'
+            ? 'demote'
+            : 'dismiss';
+
+      const result = await changeStaff(
+        member,
+        target,
+        action
+      );
+
+      return await interaction.reply({
+        content: result.message,
+        allowedMentions: {
+          users: [target.id]
+        }
+      });
+    }
+
+    // CONFIGURAR LOGS
+
+    if (command === 'configurar-logs') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({
+          content: '⛔ Somente supervisores autorizados podem configurar logs.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const channel = interaction.options.getChannel('canal', true);
+
+      setLogChannelId(data, channel.id);
+      saveData();
+      recordAudit(guild, 'staff_log_channel_set', interaction.user.id, `Canal de logs da equipe definido: #${channel.name}.`);
+
+      return await interaction.reply({
+        content: `✅ Canal de logs definido: ${channel}. Deixe o canal privado para a equipe.`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    // ESTOQUE
+
+    if (command === 'estoque') {
+      if (!member || !isSalesStaff(member)) {
+        return await interaction.reply({
+          content: '⛔ Apenas a equipe de atendimento pode consultar o estoque.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const result = [];
+
+      for (const [account, fruits] of Object.entries(data.inventories)) {
+        const lines = Object.entries(fruits).map(([fruit, amount]) =>
+          `• **${fruit}**: ${amount} total / ${availableUnits(account, fruit)} disponível`
+        );
+
+        result.push({
+          name: `📦 ${account}`,
+          value: lines.length
+            ? lines.join('\n').slice(0, 1024)
+            : 'Nenhuma fruta cadastrada.'
+        });
+      }
+
+      return await interaction.reply({
+        embeds: [
+          embed(
+            '📦 DAWN STORE | ESTOQUE',
+            'Estoque interno, incluindo unidades reservadas em pedidos abertos.'
+          ).addFields(result.slice(0, 25))
+        ],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    // ADICIONAR OU REMOVER ESTOQUE
+
+    if (
+      command === 'estoque-adicionar' ||
+      command === 'estoque-remover'
+    ) {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({
+          content: '⛔ Apenas supervisores autorizados podem alterar o estoque.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const info = fruitInfo(
+        interaction.options.getString('fruta', true)
+      );
+
+      if (!info) {
+        return await interaction.reply({
+          content: 'Fruta não encontrada.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const account = interaction.options
+        .getString('conta', true)
+        .trim();
+
+      if (!ACCOUNT_PRIORITY.includes(account)) {
+        return await interaction.reply({
+          content: 'Conta inválida. Use Conta 1 (Principal) ou Conta 2 (Alt).',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const quantity = interaction.options.getInteger(
+        'quantidade',
+        true
+      );
+
+      data.inventories[account] ||= {};
+
+      const current = totalUnits(account, info.fruit);
+
+      if (command === 'estoque-adicionar') {
+        data.inventories[account][info.fruit] =
+          current + quantity;
+
+      } else {
+        if (current - reservedUnits(account, info.fruit) < quantity) {
+          return await interaction.reply({
+            content: 'Essa quantidade está reservada em pedidos abertos ou não existe no estoque disponível.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        const next = current - quantity;
+
+        if (next <= 0) {
+          delete data.inventories[account][info.fruit];
+        } else {
+          data.inventories[account][info.fruit] = next;
+        }
+      }
+
+      saveData();
+      recordAudit(guild, 'stock_changed', interaction.user.id, `${command === 'estoque-adicionar' ? 'Adicionado' : 'Removido'} ${quantity} unidade(s) de ${info.fruit} em ${account}.`, {
+        meta: { fruit: info.fruit, account, quantity, operation: command }
+      });
+
+      await log(
+        guild,
+        embed(
+          '📦 ESTOQUE ALTERADO',
+          `**${info.fruit}** em **${account}** alterado por <@${interaction.user.id}>. Total: ${totalUnits(account, info.fruit)}.`
+        )
+      );
+
+      return await interaction.reply({
+        content: `✅ Estoque atualizado. **${info.fruit}** em **${account}**: ${totalUnits(account, info.fruit)}.`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    // PAINEL DE CONTROLE RESTRITO A SUPERVISOR ADMIN OU SUPERIOR
+
+    if (['configurar-desempenho', 'registro-geral', 'auditoria', 'desempenho', 'tema-loja'].includes(command)) {
+      if (!member || !isAdminOrAbove(member)) {
+        return await interaction.reply({
+          content: '⛔ Este painel é restrito a Supervisor Admin e cargos acima.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+    }
+
+    if (command === 'configurar-desempenho') {
+      const channel = interaction.options.getChannel('canal', true);
+      try {
+        await configurePrivatePerformanceChannel(guild, channel);
+      } catch (error) {
+        return await interaction.reply({ content: `❌ Não consegui proteger o canal: ${error.message}`, flags: MessageFlags.Ephemeral });
+      }
+      data.settings.performanceChannelId = channel.id;
+      saveData();
+      recordAudit(guild, 'performance_channel_set', interaction.user.id, `Canal privado de auditoria configurado: #${channel.name}.`);
+      return await interaction.reply({ content: `✅ ${channel} configurado. A visibilidade foi bloqueada para @everyone e liberada somente para dono, Supervisor Dawn, Supervisor Head, Supervisor Admin e o bot.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'configurar-comunidade') {
+      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Apenas supervisores autorizados podem configurar a comunidade.', flags: MessageFlags.Ephemeral });
+      const channel = interaction.options.getChannel('canal', true);
+      data.settings.communityChannelId = channel.id;
+      saveData();
+      recordAudit(guild, 'community_channel_set', interaction.user.id, `Canal da comunidade configurado: #${channel.name}.`);
+      return await interaction.reply({ content: `✅ Canal da comunidade definido: ${channel}. Use-o para sorteios, eventos e sugestões.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'tema-loja') {
+      const mode = interaction.options.getString('modo', true);
+      data.settings.themeMode = mode;
+      saveData();
+      recordAudit(guild, 'theme_changed', interaction.user.id, `Tema da loja alterado para ${mode}.`);
+      return await interaction.reply({ content: `✅ Tema salvo como **${mode === 'christmas' ? 'Natal' : mode === 'classic' ? 'Clássico' : 'Automático'}**. Execute /loja ou publique um novo painel para aplicar o visual.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'auditoria') {
+      const amount = interaction.options.getInteger('quantidade') || 10;
+      const entries = recentAuditEntries(data, amount);
+      const lines = entries.map(entry => {
+        const when = new Date(entry.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
+        return `• **${auditActionLabel(entry.action)}** — ${entry.actorId ? `<@${entry.actorId}>` : 'Sistema'}\n  ${entry.details || 'Sem detalhes'}\n  <t:${Math.floor(Date.parse(entry.createdAt) / 1000)}:R>`;
+      });
+      return await interaction.reply({ embeds: [embed('🧾 DAWN STORE | AUDITORIA', lines.length ? lines.join('\n\n').slice(0, 4000) : 'Ainda não existem registros.\nA auditoria começa a registrar as próximas ações.')], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+    }
+
+    if (command === 'desempenho') {
+      await guild.members.fetch();
+      const period = interaction.options.getString('periodo') || '30';
+      const sinceMs = period === 'all' ? 0 : Date.now() - Number(period) * 24 * 60 * 60 * 1000;
+      const members = [...guild.members.cache.values()].filter(isRecognizedStaff).map(m => ({
+        id: m.id,
+        name: m.user.tag,
+        role: staffRoleLabel(m)
+      }));
+      const metrics = summarizeStaffPerformance(data, members, sinceMs);
+      const report = formatStaffPerformance(members, metrics);
+      const label = period === 'all' ? 'todo o histórico' : `últimos ${period} dias`;
+      return await interaction.reply({
+        embeds: [embed(`📈 DAWN STORE | DESEMPENHO (${label})`, 'Ranking por entregas concluídas, primeiras respostas, avaliações e pedidos assumidos. Os dados são indicadores para análise humana, não decisões automáticas de promoção ou demissão.')
+          .addFields(
+            { name: '🏆 Mais ativos no período', value: report.top.slice(0, 1024) },
+            { name: '🕵️ Sem atividade registrada', value: report.inactive.slice(0, 1024) },
+            { name: '⚖️ Como interpretar', value: '“Sem atividade registrada” significa apenas que não há ação capturada pelo bot no período. Não prova falta de trabalho: confira escalas, ausências e tarefas fora dos tickets antes de avaliar alguém.' }
+          )],
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] }
+      });
+    }
+
+    if (command === 'registro-geral') {
+      await guild.members.fetch();
+      const snapshot = summarizeStore(data);
+      const staffMembers = [...guild.members.cache.values()].filter(isRecognizedStaff).map(m => ({ id: m.id, name: m.user.tag, role: staffRoleLabel(m) }));
+      const allMetrics = summarizeStaffPerformance(data, staffMembers, 0);
+      const active = allMetrics.filter(item => item.completed || item.firstResponses || item.claimed || item.friendChecks || item.pixVerified);
+      const top = active.slice(0, 5).map((item, index) => `${index + 1}. <@${item.id}> — ${item.completed} entregas`).join('\n') || 'Ainda sem dados suficientes.';
+      const latest = recentAuditEntries(data, 5).map(entry => `• ${auditActionLabel(entry.action)} — ${entry.actorId ? `<@${entry.actorId}>` : 'Sistema'}`).join('\n') || 'Sem registros.';
+      const card = embed('🧭 DAWN STORE | REGISTRO GERAL', 'Painel consolidado de pedidos, receita registrada, inventário, fila e atividade da equipe. Acesso restrito a Supervisor Admin e superiores.')
+        .addFields(
+          { name: '🛒 Pedidos', value: `Abertos: **${snapshot.open}**\nConcluídos: **${snapshot.completed}**\nCancelados: **${snapshot.cancelled}**`, inline: true },
+          { name: '💰 Receita registrada', value: `**${money(snapshot.gross)}**\nSomente pedidos concluídos`, inline: true },
+          { name: '📦 Estoque', value: `Total: **${snapshot.stockTotal}**\nReservado: **${snapshot.stockReserved}**\nDisponível estimado: **${snapshot.stockAvailable}**`, inline: true },
+          { name: '⏳ Atendimento', value: `Fila: **${snapshot.waiting}**\nAuditoria salva: **${snapshot.auditCount}** eventos`, inline: true },
+          { name: '🥇 Destaques históricos', value: top.slice(0, 1024) },
+          { name: '🧾 Últimas atividades', value: latest.slice(0, 1024) }
+        );
+      return await interaction.reply({ embeds: [card], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+    }
+
+    // COMUNIDADE: SORTEIOS, EVENTOS E SUGESTÕES
+
+    if (command === 'sorteio-criar') {
+      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Apenas supervisores podem criar sorteios.', flags: MessageFlags.Ephemeral });
+      const prize = interaction.options.getString('premio', true).trim();
+      const hours = interaction.options.getInteger('horas', true);
+      const winnerCount = interaction.options.getInteger('vencedores', true);
+      const channel = interaction.options.getChannel('canal') || (data.settings.communityChannelId ? guild.channels.cache.get(data.settings.communityChannelId) : null) || interaction.channel;
+      if (!channel?.isTextBased()) return await interaction.reply({ content: 'Canal de sorteio inválido.', flags: MessageFlags.Ephemeral });
+      const giveaway = {
+        id: makeFeatureId('DSR'), guildId: guild.id, prize, createdBy: interaction.user.id,
+        createdAt: new Date().toISOString(), endsAt: new Date(Date.now() + hours * 3600000).toISOString(),
+        winnerCount, entries: [], winners: [], status: 'active', channelId: channel.id, messageId: null
+      };
+      data.giveaways.push(giveaway);
+      saveData();
+      const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`giveaway:join:${giveaway.id}`).setLabel('Participar grátis').setEmoji('🎟️').setStyle(ButtonStyle.Success));
+      try {
+        const message = await channel.send({ embeds: [buildGiveawayEmbed(giveaway)], components: [row], allowedMentions: { parse: [] } });
+        giveaway.messageId = message.id;
+        saveData();
+      } catch (error) {
+        data.giveaways = data.giveaways.filter(item => item.id !== giveaway.id);
+        saveData();
+        return await interaction.reply({ content: `❌ Não consegui publicar o sorteio: ${error.message}`, flags: MessageFlags.Ephemeral });
+      }
+      recordAudit(guild, 'giveaway_created', interaction.user.id, `Sorteio ${giveaway.id} criado para o prêmio: ${prize}.`, { meta: { giveawayId: giveaway.id, durationHours: hours, winnerCount } });
+      return await interaction.reply({ content: `✅ Sorteio publicado em ${channel}. ID: **${giveaway.id}**`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'sorteio-encerrar') {
+      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Apenas supervisores podem encerrar sorteios.', flags: MessageFlags.Ephemeral });
+      const id = interaction.options.getString('id', true).trim();
+      const giveaway = data.giveaways.find(item => item.id.toLowerCase() === id.toLowerCase());
+      if (!giveaway || giveaway.status !== 'active') return await interaction.reply({ content: 'Sorteio ativo não encontrado.', flags: MessageFlags.Ephemeral });
+      const closed = await finishGiveaway(guild, giveaway, interaction.user.id);
+      return await interaction.reply({ content: closed ? `✅ Sorteio **${giveaway.id}** encerrado.` : 'Este sorteio já está sendo encerrado.', flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'evento-criar') {
+      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Apenas supervisores podem criar eventos.', flags: MessageFlags.Ephemeral });
+      const channel = interaction.options.getChannel('canal') || (data.settings.communityChannelId ? guild.channels.cache.get(data.settings.communityChannelId) : null) || interaction.channel;
+      if (!channel?.isTextBased()) return await interaction.reply({ content: 'Canal de evento inválido.', flags: MessageFlags.Ephemeral });
+      const event = {
+        id: makeFeatureId('DSE'),
+        guildId: guild.id,
+        title: interaction.options.getString('titulo', true).trim(),
+        when: interaction.options.getString('quando', true).trim(),
+        description: interaction.options.getString('descricao', true).trim(),
+        createdBy: interaction.user.id, createdAt: new Date().toISOString(),
+        status: 'open', attendees: [], declined: [], channelId: channel.id, messageId: null
+      };
+      data.communityEvents.push(event);
+      saveData();
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId(`event:join:${event.id}`).setLabel('Vou participar').setEmoji('✅').setStyle(ButtonStyle.Success),
+        new ButtonBuilder().setCustomId(`event:leave:${event.id}`).setLabel('Não vou').setEmoji('❌').setStyle(ButtonStyle.Secondary)
+      );
+      try {
+        const message = await channel.send({ embeds: [buildCommunityEventEmbed(event)], components: [row], allowedMentions: { parse: [] } });
+        event.messageId = message.id;
+        saveData();
+      } catch (error) {
+        data.communityEvents = data.communityEvents.filter(item => item.id !== event.id);
+        saveData();
+        return await interaction.reply({ content: `❌ Não consegui publicar o evento: ${error.message}`, flags: MessageFlags.Ephemeral });
+      }
+      recordAudit(guild, 'community_event_created', interaction.user.id, `Evento ${event.id}: ${event.title} (${event.when}).`, { meta: { eventId: event.id } });
+      return await interaction.reply({ content: `✅ Evento publicado em ${channel}. ID: **${event.id}**`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'evento-encerrar') {
+      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Apenas supervisores podem encerrar eventos.', flags: MessageFlags.Ephemeral });
+      const id = interaction.options.getString('id', true).trim();
+      const event = data.communityEvents.find(item => item.id.toLowerCase() === id.toLowerCase());
+      if (!event || event.status !== 'open') return await interaction.reply({ content: 'Evento aberto não encontrado.', flags: MessageFlags.Ephemeral });
+      event.status = 'closed';
+      event.closedAt = new Date().toISOString();
+      event.closedBy = interaction.user.id;
+      saveData();
+      const stored = await fetchStoredMessage(guild, event.channelId, event.messageId);
+      if (stored) await stored.message.edit({ embeds: [buildCommunityEventEmbed(event)], components: [] }).catch(() => {});
+      recordAudit(guild, 'community_event_ended', interaction.user.id, `Evento ${event.id} encerrado: ${event.title}.`, { meta: { eventId: event.id, attendees: event.attendees.length } });
+      return await interaction.reply({ content: `✅ Evento **${event.id}** encerrado.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'sugestao') {
+      const channelId = data.settings.communityChannelId;
+      const channel = channelId ? (guild.channels.cache.get(channelId) || await guild.channels.fetch(channelId).catch(() => null)) : null;
+      if (!channel?.isTextBased()) return await interaction.reply({ content: 'A comunidade ainda não foi configurada. Peça a um supervisor para usar /configurar-comunidade.', flags: MessageFlags.Ephemeral });
+      const oneHourAgo = Date.now() - 60 * 60 * 1000;
+      const recentUserSuggestions = data.suggestions.filter(item =>
+        item.guildId === guild.id && item.userId === interaction.user.id && Date.parse(item.createdAt || '') >= oneHourAgo
+      );
+      if (recentUserSuggestions.length >= 2) {
+        return await interaction.reply({ content: '⏳ Você já enviou duas sugestões na última hora. Aguarde um pouco para publicar outra.', flags: MessageFlags.Ephemeral });
+      }
+      const suggestion = {
+        id: makeFeatureId('DSI'),
+        guildId: guild.id,
+        text: interaction.options.getString('ideia', true).trim(),
+        userId: interaction.user.id,
+        createdAt: new Date().toISOString(),
+        status: 'open', voters: [], channelId: channel.id, messageId: null
+      };
+      data.suggestions.push(suggestion);
+      saveData();
+      const row = new ActionRowBuilder().addComponents(new ButtonBuilder().setCustomId(`suggestion:vote:${suggestion.id}`).setLabel('Apoiar ideia').setEmoji('👍').setStyle(ButtonStyle.Primary));
+      try {
+        const message = await channel.send({ embeds: [buildSuggestionEmbed(suggestion)], components: [row], allowedMentions: { parse: [] } });
+        suggestion.messageId = message.id;
+        saveData();
+      } catch (error) {
+        data.suggestions = data.suggestions.filter(item => item.id !== suggestion.id);
+        saveData();
+        return await interaction.reply({ content: `❌ Não consegui publicar sua sugestão: ${error.message}`, flags: MessageFlags.Ephemeral });
+      }
+      recordAudit(guild, 'suggestion_created', interaction.user.id, `Nova sugestão ${suggestion.id} enviada à comunidade.`);
+      return await interaction.reply({ content: `💡 Sua sugestão foi publicada em ${channel}.`, flags: MessageFlags.Ephemeral });
+    }
+
+    // HORÁRIO / FILA / RELATÓRIO
+
+    if (command === 'status-loja') {
+      const waiting = queueOrders().length;
+      const offHours = isQueueHours();
+      return await interaction.reply({
+        embeds: [embed(
+          '🌅 DAWN STORE | STATUS',
+          `${offHours ? '🕐 Atendimento em espera' : '🟢 Atendimento disponível'}\n` +
+          `Horário de fila: ${data.settings.queueStartHour}h às ${data.settings.queueEndHour}h (Brasília).\n` +
+          `Pedidos aguardando atendente: **${waiting}**.\n` +
+          'Os pedidos só podem ser abertos quando houver estoque disponível.'
+        )],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === 'fila') {
+      if (!member || !isSalesStaff(member)) {
+        return await interaction.reply({ content: '⛔ Apenas a equipe pode consultar a fila completa.', flags: MessageFlags.Ephemeral });
+      }
+      const waiting = queueOrders();
+      const lines = waiting.map((order, index) =>
+        `**${index + 1}.** ${order.fruit} • <@${order.userId}> • ${order.id}`
+      );
+      return await interaction.reply({
+        embeds: [embed('📋 DAWN STORE | FILA DE ATENDIMENTO', lines.length ? lines.join('\n') : 'A fila está vazia.')],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === 'relatorio') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({ content: '⛔ Apenas supervisores podem consultar o relatório.', flags: MessageFlags.Ephemeral });
+      }
+      const orders = Object.values(data.orders);
+      const completed = orders.filter(order => order.status === 'completed');
+      const open = orders.filter(order => order.status === 'open');
+      const cancelled = orders.filter(order => order.status === 'cancelled');
+      const gross = completed.reduce((sum, order) => sum + (Number(order.price) || 0), 0);
+      return await interaction.reply({
+        embeds: [embed('📊 DAWN STORE | RELATÓRIO',
+          `✅ Concluídos: **${completed.length}**\n` +
+          `🎫 Em aberto: **${open.length}**\n` +
+          `❌ Cancelados: **${cancelled.length}**\n` +
+          `💰 Total registrado: **${money(gross)}**\n` +
+          `⏳ Na fila: **${queueOrders().length}**`
+        )],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === 'preco-definir') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({ content: '⛔ Apenas supervisores podem alterar preços.', flags: MessageFlags.Ephemeral });
+      }
+      const info = fruitInfo(interaction.options.getString('fruta', true));
+      const value = interaction.options.getInteger('valor', true);
+      if (!info) return await interaction.reply({ content: 'Fruta não encontrada no catálogo.', flags: MessageFlags.Ephemeral });
+      if (value < 1 || value > MAX_FRUIT_PRICE) return await interaction.reply({ content: `O preço precisa ficar entre R$ 1 e ${money(MAX_FRUIT_PRICE)}.`, flags: MessageFlags.Ephemeral });
+      if (info.fruit === 'Control' && value <= 35) return await interaction.reply({ content: 'A Control precisa ter preço acima de R$ 35, conforme definido pelo dono da loja.', flags: MessageFlags.Ephemeral });
+      const previousPrice = fruitPrice(info.fruit);
+      data.prices[info.fruit] = value;
+      saveData();
+      recordAudit(guild, 'price_updated', interaction.user.id, `${info.fruit}: ${previousPrice ? money(previousPrice) : 'sem preço'} → ${money(value)}.`, { meta: { fruit: info.fruit, previousPrice: previousPrice || null, value } });
+      await log(guild, embed('💰 PREÇO ATUALIZADO', `${info.fruit}: **${money(value)}** definido por <@${interaction.user.id}>.`));
+      return await interaction.reply({ content: `✅ ${info.fruit} agora custa **${money(value)}**.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'chave-pix') {
+      if (!member || !isSalesStaff(member)) {
+        return await interaction.reply({ content: '⛔ Apenas a equipe pode gerar cobranças Pix.', flags: MessageFlags.Ephemeral });
+      }
+      const order = Object.values(data.orders).find(item => item.channelId === interaction.channelId && item.status === 'open' && item.type === 'trade');
+      if (!order) return await interaction.reply({ content: 'Use /chave-pix dentro do ticket de um pedido aberto.', flags: MessageFlags.Ephemeral });
+      if (order.assignedTo && order.assignedTo !== interaction.user.id && !isOrderManager(member)) {
+        return await interaction.reply({ content: `Este pedido está sob responsabilidade de <@${order.assignedTo}>.`, flags: MessageFlags.Ephemeral });
+      }
+      if (!order.friendConfirmedAt) return await interaction.reply({ content: 'Primeiro confira a solicitação de amizade Roblox e clique em “Confirmar amizade”.', flags: MessageFlags.Ephemeral });
+      if (order.pixIssuedAt) return await interaction.reply({ content: 'Já existe uma cobrança Pix emitida para este pedido. Confira a mensagem anterior para evitar pagamento duplicado.', flags: MessageFlags.Ephemeral });
+      if (order.pixPaidAt) return await interaction.reply({ content: 'O pagamento deste pedido já foi conferido.', flags: MessageFlags.Ephemeral });
+      if (!process.env.PIX_KEY || !String(process.env.PIX_HOLDER || '').trim()) return await interaction.reply({ content: 'Os dados Pix estão incompletos. O dono deve preencher PIX_KEY e PIX_HOLDER no .env do bot.', flags: MessageFlags.Ephemeral });
+      const price = Number.isFinite(Number(order.price)) && Number(order.price) > 0
+        ? Number(order.price)
+        : fruitPrice(order.fruit);
+      if (!price) return await interaction.reply({ content: `A fruta ${order.fruit} ainda está sem preço. Use /preco-definir primeiro.`, flags: MessageFlags.Ephemeral });
+      if (!(Number(order.price) > 0)) {
+        order.price = price;
+        saveData();
+      }
+      const menu = new StringSelectMenuBuilder()
+        .setCustomId(`pix:product:${order.id}`)
+        .setPlaceholder('Selecione o produto deste pedido')
+        .addOptions({ label: `${order.fruit} — ${money(price)}`, value: order.fruit, description: 'Gerar cobrança deste pedido' });
+      return await interaction.reply({
+        embeds: [embed('💳 DAWN STORE | GERAR PIX', `Pedido **${order.id}**\nProduto: **${order.fruit}**\nValor: **${money(price)}**\n\nSelecione para enviar os dados Pix ao cliente neste ticket.`)],
+        components: [new ActionRowBuilder().addComponents(menu)],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    // PEDIDOS ABERTOS
+
+    if (command === 'pedidos') {
+      if (!member || !isSalesStaff(member)) {
+        return await interaction.reply({
+          content: '⛔ Apenas a equipe autorizada pode consultar os pedidos.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const open = Object.values(data.orders)
+        .filter(o => o.status === 'open')
+        .slice(-15);
+
+      const text = open.length
+        ? open.map(o =>
+            `• **${o.id}** | ${o.fruit} | <@${o.userId}> | ${o.channelId ? `<#${o.channelId}>` : 'criando ticket'}`
+          ).join('\n')
+        : 'Nenhum pedido aberto.';
+
+      return await interaction.reply({
+        embeds: [
+          embed('🎫 PEDIDOS EM ABERTO', text)
+        ],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+  } catch (error) {
+    console.error('❌ Erro na interação:', error);
+
+    const message = '❌ Ocorreu um erro. Confira as permissões do bot e o terminal.';
+
+    if (interaction.deferred) {
+      await interaction.editReply({ content: message }).catch(() => {});
+    } else if (interaction.isRepliable() && !interaction.replied) {
+      await interaction.reply({
+        content: message,
+        flags: MessageFlags.Ephemeral
+      }).catch(() => {});
+    }
+  }
+});
+
+// Registra somente o primeiro atendimento de cada ticket; não lê nem armazena
+// conteúdo de mensagens privadas do cliente.
+client.on(Events.MessageCreate, async message => {
+  try {
+    if (!message.guild || message.author.bot) return;
+    const order = Object.values(data.orders).find(item => item.channelId === message.channelId && item.status === 'open' && item.type === 'trade');
+    if (!order || order.firstResponseAt) return;
+    const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
+    if (!member || !isSalesStaff(member)) return;
+    if (order.assignedTo && order.assignedTo !== message.author.id && !isOrderManager(member)) return;
+
+    const now = new Date();
+    const responseMs = Math.max(0, now.getTime() - (Date.parse(order.createdAt) || now.getTime()));
+    order.firstResponseAt = now.toISOString();
+    order.firstResponseBy = message.author.id;
+    if (!order.assignedTo) {
+      order.assignedTo = message.author.id;
+      order.claimedAt = order.firstResponseAt;
+    }
+    saveData();
+    recordAudit(message.guild, 'ticket_first_response', message.author.id, `Primeira resposta ao pedido ${order.id}.`, {
+      orderId: order.id, targetId: order.userId, meta: { responseMs, fruit: order.fruit }
+    });
+    const original = order.messageId ? await message.channel.messages.fetch(order.messageId).catch(() => null) : null;
+    if (original) await original.edit({ embeds: [buildOrderEmbed(order)] }).catch(() => {});
+    await refreshQueueDisplays(message.guild);
+  } catch (error) {
+    console.error('Falha ao registrar primeira resposta do ticket:', error);
+  }
+});
+
+// Recupera sorteios vencidos depois de reinícios e verifica novos vencimentos.
+client.once(Events.ClientReady, bot => {
+  processDueGiveaways(bot).catch(error => console.error('Falha ao recuperar sorteios vencidos:', error));
+  const timer = setInterval(() => processDueGiveaways(bot).catch(error => console.error('Falha ao encerrar sorteios:', error)), GIVEAWAY_CHECK_INTERVAL_MS);
+  timer.unref?.();
+});
+
+// =========================================================
+// CONEXÃO
+// =========================================================
+
+client.login(DISCORD_TOKEN).catch(error => {
+  console.error('❌ Falha ao conectar o bot:', error.message);
+});
