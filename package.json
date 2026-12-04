@@ -1,0 +1,19 @@
+{
+  "name": "dawn-store-discord-bot",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Bot de atendimento, estoque, auditoria e comunidade da DAWN STORE",
+  "main": "index.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "check": "node --check index.js && node --check db.js && node --check dawn-analytics.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "discord.js": "^14.28.1",
+    "dotenv": "^18.0.10"
+  }
+}
