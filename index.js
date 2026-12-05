@@ -454,12 +454,13 @@ function stockTotalAcrossAccounts(fruit) {
   return ACCOUNT_PRIORITY.reduce((sum, account) => sum + totalUnits(account, fruit), 0);
 }
 
-async function announceNewStock(guild, fruit) {
-  const quantity = stockTotalAcrossAccounts(fruit);
+async function announceNewStock(guild, fruit, addedQuantity = 1, source = 'Reposição') {
+  const total = stockTotalAcrossAccounts(fruit);
+  const available = availableAcrossAccounts(fruit);
   const price = fruitPrice(fruit);
   const message = embed(
-    '🍈 NOVA FRUTA DISPONÍVEL!',
-    `A **${fruit}** acabou de entrar ou voltar ao estoque da DAWN STORE!\n\n💰 Preço: **${price ? money(price) : 'Em atualização'}**\n📦 Quantidade disponível: **${quantity}**\n\nAcesse o catálogo para fazer seu pedido.`
+    '🆕🍈 ESTOQUE NOVO NA DAWN STORE!',
+    `A **${fruit}** acabou de entrar ou receber reposição!\n\n🎲 **Origem:** ${source}\n➕ **Quantidade adicionada:** +${addedQuantity}\n📦 **Total cadastrado:** ${total}\n✅ **Disponível para pedidos:** ${available}\n💰 **Preço:** ${price ? money(price) : 'Em atualização'}\n\nO catálogo já consulta o estoque atualizado. Abra **/loja** e escolha a fruta!`
   );
 
   let channel = null;
@@ -470,11 +471,15 @@ async function announceNewStock(guild, fruit) {
   }
   if (!channel) {
     channel = guild.channels.cache.find(candidate =>
-      candidate.isTextBased() && norm(candidate.name) === 'estoque novo'
+      candidate.type === ChannelType.GuildText && norm(candidate.name) === 'estoque novo'
     ) || null;
   }
   if (channel?.isTextBased()) {
-    await channel.send({ embeds: [message], allowedMentions: { parse: [] } }).catch(console.error);
+    await channel.send({ embeds: [message], allowedMentions: { parse: [] } }).catch(error => {
+      console.error('Falha ao publicar novidade de estoque:', error.message);
+    });
+  } else {
+    console.warn('⚠️ Estoque alterado, mas nenhum canal público de novidades foi configurado. Use /configurar-estoque-novo.');
   }
 
   const watchers = Array.isArray(data.watchers?.[fruit])
@@ -486,7 +491,7 @@ async function announceNewStock(guild, fruit) {
       try {
         const user = await client.users.fetch(userId);
         await user.send(
-          `🎉 Boa notícia! **${fruit}** voltou ao estoque da DAWN STORE.\nPreço: **${price ? money(price) : 'Em atualização'}**. Já pode abrir seu pedido no servidor!`
+          `🎉 Boa notícia! **${fruit}** voltou/recebeu reposição na DAWN STORE.\nDisponível: **${available}** • Preço: **${price ? money(price) : 'Em atualização'}**. Já pode abrir seu pedido no servidor!`
         );
       } catch {
         failed.push(userId);
@@ -683,6 +688,7 @@ function auditActionLabel(action) {
     pix_verified: 'Pagamento Pix conferido manualmente',
     order_completed: 'Troca concluída',
     order_cancelled: 'Pedido cancelado',
+    ticket_close_requested: 'Encerramento de ticket solicitado',
     stock_changed: 'Estoque alterado',
     price_updated: 'Preço atualizado',
     staff_promoted: 'Funcionário promovido',
@@ -742,40 +748,29 @@ function recordAudit(guild, action, actorId, details, options = {}) {
   return entry;
 }
 
-async function configurePrivatePerformanceChannel(guild, channel) {
+async function configurePublicReadOnlyChannel(guild, channel, purpose = 'auditoria e avisos') {
+  if (!channel || channel.type !== ChannelType.GuildText) {
+    throw new Error('Selecione um canal de texto do servidor.');
+  }
+
   const botMember = await guild.members.fetchMe();
   const permissions = channel.permissionsFor(botMember);
   if (!permissions?.has(PermissionFlagsBits.ManageChannels)) {
-    throw new Error('O bot precisa da permissão Gerenciar Canais para proteger o canal.');
+    throw new Error('O bot precisa da permissão Gerenciar Canais para tornar o canal público e somente leitura.');
   }
-
-  const leadershipRoles = ['dawn', 'head', 'admin'].map(key => findRole(guild, key));
-  if (leadershipRoles.some(role => !role)) {
-    throw new Error('Não localizei todos os cargos Supervisor Dawn, Supervisor Head e Supervisor Admin. Confira os nomes dos cargos antes de configurar o canal.');
-  }
-
-  // Substitui a lista inteira de overwrites: apenas negar @everyone não basta,
-  // pois permissões antigas de membros ou cargos poderiam continuar liberando acesso.
-  const ownerRole = findRole(guild, 'owner');
 
   const overwrites = [
-    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-    ...leadershipRoles.map(role => ({
-      id: role.id,
+    {
+      id: guild.roles.everyone.id,
       allow: [
         PermissionFlagsBits.ViewChannel,
-        PermissionFlagsBits.SendMessages,
         PermissionFlagsBits.ReadMessageHistory
-      ]
-    })),
-    ...(ownerRole ? [{
-      id: ownerRole.id,
-      allow: [
-        PermissionFlagsBits.ViewChannel,
+      ],
+      deny: [
         PermissionFlagsBits.SendMessages,
-        PermissionFlagsBits.ReadMessageHistory
+        PermissionFlagsBits.SendMessagesInThreads
       ]
-    }] : []),
+    },
     {
       id: guild.ownerId,
       allow: [
@@ -790,14 +785,18 @@ async function configurePrivatePerformanceChannel(guild, channel) {
         PermissionFlagsBits.ViewChannel,
         PermissionFlagsBits.SendMessages,
         PermissionFlagsBits.ReadMessageHistory,
-        PermissionFlagsBits.EmbedLinks
+        PermissionFlagsBits.EmbedLinks,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.ManageMessages
       ]
     }
   ];
-  // Evita duplicidade em configurações incomuns nas quais o dono também tenha
-  // um cargo com o mesmo ID por dados de teste/mocks.
+
   const uniqueOverwrites = [...new Map(overwrites.map(item => [item.id, item])).values()];
-  await channel.permissionOverwrites.set(uniqueOverwrites, 'DAWN STORE: restringir auditoria a Supervisor Admin e superiores');
+  await channel.permissionOverwrites.set(
+    uniqueOverwrites,
+    `DAWN STORE: tornar canal de ${purpose} visível para todos e somente leitura`
+  );
 }
 
 
@@ -1611,18 +1610,18 @@ function buildStorePanel() {
     .setCustomId('store:rarity')
     .setPlaceholder(christmas ? '🎁 Escolha sua raridade' : '🍈 Selecione a raridade')
     .addOptions([
+      {
+        label: '🆕 Combos • VALE A PENA',
+        value: 'bundles',
+        emoji: '🎁',
+        description: 'Bundles em destaque com preços especiais'
+      },
       ...Object.entries(FRUITS).map(([key, group]) => ({
         label: group.label,
         value: key,
         emoji: group.emoji,
         description: `${group.fruits.length} frutas no catálogo`
-      })),
-      {
-        label: 'Combos / Bundles',
-        value: 'bundles',
-        emoji: '🎁',
-        description: 'Combos com desconto para jogar e farmar'
-      }
+      }))
     ]);
 
   return {
@@ -2209,35 +2208,31 @@ async function storeApplicationResponseMessage(message) {
   return true;
 }
 
-async function handleOrderCloseButton(interaction) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const orderId = interaction.customId.slice('order:close:'.length);
-  const order = data.orders[orderId];
-  if (!order || order.channelId !== interaction.channelId || order.guildId !== interaction.guildId) {
-    return await interaction.editReply('Pedido não encontrado neste ticket.');
+async function requestOrderClosure(guild, channel, member, actorId, order) {
+  if (!order || order.guildId !== guild.id || order.channelId !== channel.id || order.status !== 'open') {
+    return { ok: false, message: 'Pedido aberto não encontrado neste ticket.' };
   }
-  const member = await interaction.guild.members.fetch(interaction.user.id);
   if (!isSalesStaff(member)) {
-    return await interaction.editReply('Somente a equipe autorizada pode encerrar o atendimento.');
+    return { ok: false, message: 'Somente a equipe autorizada pode encerrar o atendimento.' };
   }
-  if (order.assignedTo && order.assignedTo !== interaction.user.id && !isOrderManager(member)) {
-    return await interaction.editReply(`Este atendimento está sob responsabilidade de <@${order.assignedTo}>. Um supervisor pode encerrar no lugar dele.`);
+  if (order.assignedTo && order.assignedTo !== actorId && !isOrderManager(member)) {
+    return { ok: false, message: `Este atendimento está sob responsabilidade de <@${order.assignedTo}>. Um supervisor pode encerrar no lugar dele.` };
   }
   if (!order.assignedTo && !isOrderManager(member)) {
-    return await interaction.editReply('Um supervisor precisa encerrar este ticket porque nenhum atendente o assumiu.');
+    return { ok: false, message: 'Um supervisor precisa encerrar este ticket porque nenhum atendente o assumiu.' };
   }
   if (order.deleteScheduledAt || order.closeRequestedAt) {
-    return await interaction.editReply('Já existe uma solicitação de encerramento aguardando a decisão do cliente.');
+    return { ok: false, message: 'Já existe uma solicitação de encerramento aguardando a decisão do cliente.' };
   }
 
-  order.closeRequestedBy = interaction.user.id;
+  order.closeRequestedBy = actorId;
   order.closeRequestedAt = new Date().toISOString();
   saveData();
   try {
-    await interaction.channel.send({
-      content: `🔒 <@${order.userId}>, o atendimento foi encerrado por <@${interaction.user.id}>.\n\n**Deseja excluir este ticket?** Somente você pode escolher:`,
-      components: [buildCloseDecisionRow(orderId)],
-      allowedMentions: { users: [order.userId, interaction.user.id] }
+    await channel.send({
+      content: `🔒 <@${order.userId}>, o atendimento foi encerrado por <@${actorId}>.\n\n**Deseja excluir este ticket?** Somente você pode escolher:`,
+      components: [buildCloseDecisionRow(order.id)],
+      allowedMentions: { users: [order.userId, actorId] }
     });
   } catch (error) {
     order.closeRequestedBy = null;
@@ -2245,7 +2240,20 @@ async function handleOrderCloseButton(interaction) {
     saveData();
     throw error;
   }
-  return await interaction.editReply('✅ Encerramento solicitado. Agora o cliente precisa escolher Sim ou Não.');
+  recordAudit(guild, 'ticket_close_requested', actorId, `Encerramento solicitado para o pedido ${order.id}; aguardando decisão do cliente.`, {
+    orderId: order.id,
+    targetId: order.userId
+  });
+  return { ok: true, message: '✅ Encerramento solicitado. Agora o cliente precisa escolher Sim ou Não.' };
+}
+
+async function handleOrderCloseButton(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const orderId = interaction.customId.slice('order:close:'.length);
+  const order = data.orders[orderId];
+  const member = await interaction.guild.members.fetch(interaction.user.id);
+  const result = await requestOrderClosure(interaction.guild, interaction.channel, member, interaction.user.id, order);
+  return await interaction.editReply(result.message);
 }
 
 async function handleOrderDeleteDecision(interaction) {
@@ -2417,6 +2425,17 @@ const commands = [
         .setMinValue(1)
         .setMaxValue(99)
         .setRequired(true)
+    )
+    .addStringOption(o =>
+      o.setName('origem')
+        .setDescription('Como a fruta entrou no estoque')
+        .addChoices(
+          { name: '🎲 Giro', value: 'Giro' },
+          { name: '🛒 Compra', value: 'Compra' },
+          { name: '📦 Reposição', value: 'Reposição' },
+          { name: '✍️ Outro', value: 'Outro' }
+        )
+        .setRequired(false)
     ),
 
   new SlashCommandBuilder()
@@ -2453,6 +2472,10 @@ const commands = [
         .addChannelTypes(ChannelType.GuildText)
         .setRequired(true)
     ),
+
+  new SlashCommandBuilder()
+    .setName('fechar-ticket')
+    .setDescription('Solicita o encerramento do ticket atual'),
 
   new SlashCommandBuilder()
     .setName('pedidos')
@@ -2539,7 +2562,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName('configurar-desempenho')
-    .setDescription('Define e protege o canal privado de auditoria')
+    .setDescription('Define o canal público de auditoria e desempenho')
     .addChannelOption(o => o.setName('canal').setDescription('Canal privado desempenho-geral').addChannelTypes(ChannelType.GuildText).setRequired(true)),
 
   new SlashCommandBuilder()
@@ -3201,7 +3224,7 @@ client.on(Events.InteractionCreate, async interaction => {
             }))
           );
         return await interaction.reply({
-          embeds: [embed('🎁 DAWN STORE | COMBOS', 'Escolha um pacote. O bot confere e reserva cada fruta antes de abrir o ticket.')],
+          embeds: [embed('🆕🎁 DAWN STORE | BUNDLES • VALE A PENA', 'Combos em destaque! Escolha seu pacote: o bot confere e reserva cada fruta antes de abrir o ticket.')],
           components: [new ActionRowBuilder().addComponents(bundleMenu)],
           flags: MessageFlags.Ephemeral
         });
@@ -3675,11 +3698,16 @@ client.on(Events.InteractionCreate, async interaction => {
         });
       }
       const channel = interaction.options.getChannel('canal', true);
+      try {
+        await configurePublicReadOnlyChannel(guild, channel, 'novidades de estoque');
+      } catch (error) {
+        return await interaction.reply({ content: `❌ Não consegui configurar o canal: ${error.message}`, flags: MessageFlags.Ephemeral });
+      }
       data.settings.newStockChannelId = channel.id;
       saveData();
-      recordAudit(guild, 'new_stock_channel_set', interaction.user.id, `Canal de novidades de estoque definido: #${channel.name}.`);
+      recordAudit(guild, 'new_stock_channel_set', interaction.user.id, `Canal público de novidades de estoque definido: #${channel.name}.`);
       return await interaction.reply({
-        content: `✅ Canal de novidades configurado: ${channel}. O bot anunciará frutas que entrarem ou voltarem ao estoque.`,
+        content: `✅ Canal ${channel} configurado como **público e somente leitura**. Cada adição de estoque será anunciada lá.`,
         flags: MessageFlags.Ephemeral
       });
     }
@@ -3762,8 +3790,10 @@ client.on(Events.InteractionCreate, async interaction => {
 
       data.inventories[account] ||= {};
 
-      const stockBefore = stockTotalAcrossAccounts(info.fruit);
       const current = totalUnits(account, info.fruit);
+      const source = command === 'estoque-adicionar'
+        ? (interaction.options.getString('origem') || 'Reposição')
+        : 'Ajuste manual';
 
       if (command === 'estoque-adicionar') {
         data.inventories[account][info.fruit] =
@@ -3787,19 +3817,19 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       saveData();
-      recordAudit(guild, 'stock_changed', interaction.user.id, `${command === 'estoque-adicionar' ? 'Adicionado' : 'Removido'} ${quantity} unidade(s) de ${info.fruit} em ${account}.`, {
-        meta: { fruit: info.fruit, account, quantity, operation: command }
+      recordAudit(guild, 'stock_changed', interaction.user.id, `${command === 'estoque-adicionar' ? 'Adicionado' : 'Removido'} ${quantity} unidade(s) de ${info.fruit} em ${account}${command === 'estoque-adicionar' ? ` (origem: ${source})` : ''}.`, {
+        meta: { fruit: info.fruit, account, quantity, operation: command, source: command === 'estoque-adicionar' ? source : null }
       });
 
-      if (command === 'estoque-adicionar' && stockBefore === 0 && stockTotalAcrossAccounts(info.fruit) > 0) {
-        await announceNewStock(guild, info.fruit);
+      if (command === 'estoque-adicionar') {
+        await announceNewStock(guild, info.fruit, quantity, source);
       }
 
       await log(
         guild,
         embed(
           '📦 ESTOQUE ALTERADO',
-          `**${info.fruit}** em **${account}** alterado por <@${interaction.user.id}>. Total: ${totalUnits(account, info.fruit)}.`
+          `**${info.fruit}** em **${account}** alterado por <@${interaction.user.id}>. Total: ${totalUnits(account, info.fruit)}.${command === 'estoque-adicionar' ? ` Origem: ${source}.` : ''}`
         )
       );
 
@@ -3811,7 +3841,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     // PAINEL DE CONTROLE RESTRITO A SUPERVISOR ADMIN OU SUPERIOR
 
-    if (['configurar-desempenho', 'registro-geral', 'auditoria', 'desempenho', 'tema-loja'].includes(command)) {
+    if (['configurar-desempenho', 'tema-loja'].includes(command)) {
       if (!member || !isAdminOrAbove(member)) {
         return await interaction.reply({
           content: '⛔ Este painel é restrito a Supervisor Admin e cargos acima.',
@@ -3823,14 +3853,14 @@ client.on(Events.InteractionCreate, async interaction => {
     if (command === 'configurar-desempenho') {
       const channel = interaction.options.getChannel('canal', true);
       try {
-        await configurePrivatePerformanceChannel(guild, channel);
+        await configurePublicReadOnlyChannel(guild, channel, 'auditoria e desempenho');
       } catch (error) {
-        return await interaction.reply({ content: `❌ Não consegui proteger o canal: ${error.message}`, flags: MessageFlags.Ephemeral });
+        return await interaction.reply({ content: `❌ Não consegui configurar o canal: ${error.message}`, flags: MessageFlags.Ephemeral });
       }
       data.settings.performanceChannelId = channel.id;
       saveData();
-      recordAudit(guild, 'performance_channel_set', interaction.user.id, `Canal privado de auditoria configurado: #${channel.name}.`);
-      return await interaction.reply({ content: `✅ ${channel} configurado. A visibilidade foi bloqueada para @everyone e liberada somente para dono, Supervisor Dawn, Supervisor Head, Supervisor Admin e o bot.`, flags: MessageFlags.Ephemeral });
+      recordAudit(guild, 'performance_channel_set', interaction.user.id, `Canal público de auditoria configurado: #${channel.name}.`);
+      return await interaction.reply({ content: `✅ ${channel} agora é **público para todos** e somente leitura. O bot publicará os registros de auditoria e desempenho ali.`, flags: MessageFlags.Ephemeral });
     }
 
     if (command === 'configurar-comunidade') {
@@ -3857,7 +3887,7 @@ client.on(Events.InteractionCreate, async interaction => {
         const when = new Date(entry.createdAt).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' });
         return `• **${auditActionLabel(entry.action)}** — ${entry.actorId ? `<@${entry.actorId}>` : 'Sistema'}\n  ${entry.details || 'Sem detalhes'}\n  <t:${Math.floor(Date.parse(entry.createdAt) / 1000)}:R>`;
       });
-      return await interaction.reply({ embeds: [embed('🧾 DAWN STORE | AUDITORIA', lines.length ? lines.join('\n\n').slice(0, 4000) : 'Ainda não existem registros.\nA auditoria começa a registrar as próximas ações.')], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+      return await interaction.reply({ embeds: [embed('🧾 DAWN STORE | AUDITORIA PÚBLICA', lines.length ? lines.join('\n\n').slice(0, 4000) : 'Ainda não existem registros.\nA auditoria começa a registrar as próximas ações.')], allowedMentions: { parse: [] } });
     }
 
     if (command === 'desempenho') {
@@ -3878,7 +3908,6 @@ client.on(Events.InteractionCreate, async interaction => {
             { name: '🕵️ Sem atividade registrada', value: report.inactive.slice(0, 1024) },
             { name: '⚖️ Como interpretar', value: '“Sem atividade registrada” significa apenas que não há ação capturada pelo bot no período. Não prova falta de trabalho: confira escalas, ausências e tarefas fora dos tickets antes de avaliar alguém.' }
           )],
-        flags: MessageFlags.Ephemeral,
         allowedMentions: { parse: [] }
       });
     }
@@ -3890,7 +3919,7 @@ client.on(Events.InteractionCreate, async interaction => {
       const active = allMetrics.filter(item => item.completed || item.firstResponses || item.claimed || item.friendChecks || item.pixVerified);
       const top = active.slice(0, 5).map((item, index) => `${index + 1}. <@${item.id}> — ${item.completed} entregas`).join('\n') || 'Ainda sem dados suficientes.';
       const latest = recentAuditEntries(data, 5).map(entry => `• ${auditActionLabel(entry.action)} — ${entry.actorId ? `<@${entry.actorId}>` : 'Sistema'}`).join('\n') || 'Sem registros.';
-      const card = embed('🧭 DAWN STORE | REGISTRO GERAL', 'Painel consolidado de pedidos, receita registrada, inventário, fila e atividade da equipe. Acesso restrito a Supervisor Admin e superiores.')
+      const card = embed('🧭 DAWN STORE | REGISTRO GERAL PÚBLICO', 'Painel público consolidado de pedidos, receita registrada, inventário, fila e atividade da equipe.')
         .addFields(
           { name: '🛒 Pedidos', value: `Abertos: **${snapshot.open}**\nConcluídos: **${snapshot.completed}**\nCancelados: **${snapshot.cancelled}**`, inline: true },
           { name: '💰 Receita registrada', value: `**${money(snapshot.gross)}**\nSomente pedidos concluídos`, inline: true },
@@ -3899,7 +3928,7 @@ client.on(Events.InteractionCreate, async interaction => {
           { name: '🥇 Destaques históricos', value: top.slice(0, 1024) },
           { name: '🧾 Últimas atividades', value: latest.slice(0, 1024) }
         );
-      return await interaction.reply({ embeds: [card], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+      return await interaction.reply({ embeds: [card], allowedMentions: { parse: [] } });
     }
 
     // COMUNIDADE: SORTEIOS, EVENTOS E SUGESTÕES
@@ -4126,6 +4155,26 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     // PEDIDOS ABERTOS
+
+    if (command === 'fechar-ticket') {
+      const order = Object.values(data.orders).find(item =>
+        item.guildId === guild.id &&
+        item.channelId === interaction.channelId &&
+        item.status === 'open' &&
+        item.type === 'trade'
+      );
+      if (!order) {
+        return await interaction.reply({
+          content: '❌ Use /fechar-ticket dentro de um ticket de pedido aberto da DAWN STORE.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      const result = await requestOrderClosure(guild, interaction.channel, member, interaction.user.id, order);
+      return await interaction.reply({
+        content: result.message,
+        flags: MessageFlags.Ephemeral
+      });
+    }
 
     if (command === 'pedidos') {
       if (!member || !isSalesStaff(member)) {
