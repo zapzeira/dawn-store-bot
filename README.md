@@ -28,7 +28,7 @@ O comando `/loja` continua disponível para consultar o catálogo individualment
 
 ## Canais internos da STAFF
 
-Os canais de funcionamento e entregas são **privados para a equipe**. Ao configurar ou reiniciar o bot, ele restringe o acesso aos cargos oficiais da STAFF, ao dono do servidor e ao próprio bot.
+Os canais de funcionamento e entregas são privados e têm permissões diferentes. O canal de funcionamento libera a STAFF oficial completa; o canal de entregas libera somente **Moderadores, Supervisores (SPV comum) e Recrutas**, além do dono do servidor e do próprio bot. Ao configurar ou reiniciar, o bot reaplica essas permissões.
 
 - Execute `/configurar-funcionamento` escolhendo `🎅・funcionamento`. Registra somente **novo pedido**, **amizade confirmada**, **Pix conferido** e **pedido cancelado**.
 - Execute `/configurar-entregas` escolhendo `🛷・entregas`. Registra somente pedidos cuja troca foi confirmada como concluída, mostrando pedido, cliente, fruta e funcionário responsável.
