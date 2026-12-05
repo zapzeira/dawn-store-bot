@@ -1713,10 +1713,45 @@ function findTextChannelByName(guild, targetName) {
   ) || null;
 }
 
-function applicationChannelIsPrivate(channel, guild) {
-  const everyoneCanView = channel.permissionsFor(guild.roles.everyone)
-    ?.has(PermissionFlagsBits.ViewChannel);
-  return everyoneCanView === false;
+async function secureApplicationResultsChannel(guild, channel) {
+  const botMember = await guild.members.fetchMe();
+  const botPermissions = channel.permissionsFor(botMember);
+  if (!botPermissions?.has(PermissionFlagsBits.ManageChannels)) {
+    throw new Error('O bot precisa da permissão Gerenciar Canais para proteger o canal de análise.');
+  }
+
+  const leadershipRoles = ['dawn', 'head', 'admin'].map(key => findRole(guild, key));
+  if (leadershipRoles.some(role => !role)) {
+    throw new Error('Não localizei Supervisor Dawn, Supervisor Head e Supervisor Admin. Confira os nomes desses cargos.');
+  }
+
+  const ownerRole = findRole(guild, 'owner');
+  const access = [
+    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    ...leadershipRoles.map(role => ({
+      id: role.id,
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory]
+    })),
+    ...(ownerRole ? [{
+      id: ownerRole.id,
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory]
+    }] : []),
+    {
+      id: guild.ownerId,
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory]
+    },
+    {
+      id: client.user.id,
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks]
+    }
+  ];
+  const uniqueAccess = [...new Map(access.map(item => [item.id, item])).values()];
+  await channel.permissionOverwrites.set(uniqueAccess, 'DAWN STORE: restringir candidaturas à liderança');
+  const refreshedPermissions = channel.permissionsFor(botMember);
+  if (!refreshedPermissions?.has(PermissionFlagsBits.SendMessages) ||
+      !refreshedPermissions?.has(PermissionFlagsBits.EmbedLinks)) {
+    throw new Error('O bot precisa de Ver Canal, Enviar Mensagens e Inserir Links no canal de análise.');
+  }
 }
 
 async function handleApplicationButton(interaction) {
@@ -1748,6 +1783,108 @@ async function handleApplicationButton(interaction) {
     }
     return await interaction.showModal(buildApplicationModal(stage));
   }
+  if (action === 'retry') {
+    const session = data.formSessions?.[interaction.user.id];
+    if (!session || session.guildId !== interaction.guildId || session.stage !== 4 ||
+        Date.now() - (Date.parse(session.createdAt) || 0) > 24 * 60 * 60 * 1000) {
+      return await interaction.reply({ content: '⏳ Não encontrei uma candidatura pendente. Comece novamente pelo painel.', flags: MessageFlags.Ephemeral });
+    }
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    return await deliverApplicationToReviewChannel(interaction, session);
+  }
+}
+
+async function deliverApplicationToReviewChannel(interaction, session) {
+  await interaction.guild.channels.fetch().catch(() => null);
+  const destination = findTextChannelByName(interaction.guild, 'analise formularios');
+  if (!destination) {
+    const retry = new ButtonBuilder()
+      .setCustomId('application:retry')
+      .setLabel('Tentar enviar novamente')
+      .setEmoji('🔄')
+      .setStyle(ButtonStyle.Primary);
+    return await interaction.editReply({
+      content: '⚠️ Não encontrei o canal ❄️・analise-formularios. Suas respostas continuam salvas; confira o nome do canal e tente novamente.',
+      components: [new ActionRowBuilder().addComponents(retry)]
+    });
+  }
+
+  try {
+    await secureApplicationResultsChannel(interaction.guild, destination);
+  } catch (error) {
+    const retry = new ButtonBuilder()
+      .setCustomId('application:retry')
+      .setLabel('Tentar novamente')
+      .setEmoji('🔄')
+      .setStyle(ButtonStyle.Primary);
+    return await interaction.editReply({
+      content: `🔒 Não consegui proteger o canal ❄️・analise-formularios: ${error.message} Suas respostas continuam salvas.`,
+      components: [new ActionRowBuilder().addComponents(retry)]
+    });
+  }
+
+  session.applicationId ||= randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
+  session.submittedAt ||= new Date().toISOString();
+  session.sentParts ||= [];
+  saveData();
+
+  try {
+    for (let index = 0; index < APPLICATION_QUESTIONS.length; index++) {
+      if (session.sentParts.includes(index)) continue;
+      const fields = APPLICATION_QUESTIONS[index].map(question => ({
+        name: question.label,
+        value: String(session.answers[question.key] || '—').slice(0, 1024),
+        inline: false
+      }));
+      const applicationEmbed = embed(
+        `📝 CANDIDATURA DAWN STORE • ${index + 1}/4`,
+        `**Candidato:** <@${interaction.user.id}> (${interaction.user.username})\n**Protocolo:** ${session.applicationId}\n**Enviado:** <t:${Math.floor(Date.parse(session.submittedAt) / 1000)}:F>`,
+        isChristmasTheme() ? 0xB93838 : GOLD
+      ).addFields(fields);
+      await destination.send({
+        content: index === 0
+          ? `📨 Nova candidatura de <@${interaction.user.id}> • protocolo **${session.applicationId}**`
+          : `Continuação da candidatura **${session.applicationId}** • parte ${index + 1}/4`,
+        embeds: [applicationEmbed],
+        allowedMentions: index === 0 ? { users: [interaction.user.id] } : { parse: [] }
+      });
+      session.sentParts.push(index);
+      saveData();
+    }
+  } catch (error) {
+    console.error('Falha ao publicar candidatura no canal de análise:', error);
+    const retry = new ButtonBuilder()
+      .setCustomId('application:retry')
+      .setLabel('Continuar envio')
+      .setEmoji('🔄')
+      .setStyle(ButtonStyle.Primary);
+    return await interaction.editReply({
+      content: '❌ O envio parou por um erro do Discord. As partes que já chegaram não serão duplicadas; clique para continuar.',
+      components: [new ActionRowBuilder().addComponents(retry)]
+    });
+  }
+
+  data.applications ||= [];
+  if (!data.applications.some(item => item.id === session.applicationId)) {
+    data.applications.push({
+      id: session.applicationId,
+      guildId: interaction.guildId,
+      userId: interaction.user.id,
+      username: interaction.user.username,
+      answers: { ...session.answers },
+      createdAt: session.submittedAt
+    });
+  }
+  delete data.formSessions[interaction.user.id];
+  saveData();
+  recordAudit(interaction.guild, 'application_submitted', interaction.user.id,
+    `Candidatura de staff enviada para #${destination.name} • protocolo ${session.applicationId}.`,
+    { targetId: interaction.user.id, meta: { applicationId: session.applicationId } }
+  );
+  return await interaction.editReply({
+    content: `✅ Formulário enviado para ${destination}! A liderança poderá analisar sua candidatura.`,
+    components: []
+  });
 }
 
 async function handleApplicationModalSubmit(interaction) {
@@ -1779,93 +1916,8 @@ async function handleApplicationModalSubmit(interaction) {
     });
   }
 
-  // As respostas incluem dados pessoais: nunca são enviadas a um canal visível a todos.
-  await interaction.guild.channels.fetch().catch(() => null);
-  const destination = findTextChannelByName(interaction.guild, 'formulário');
-  if (!destination) {
-    saveData();
-    const retry = new ButtonBuilder()
-      .setCustomId('application:next:4')
-      .setLabel('Tentar enviar novamente')
-      .setEmoji('🔄')
-      .setStyle(ButtonStyle.Primary);
-    return await interaction.editReply({
-      content: '⚠️ Não encontrei o canal 📝・formulário. Suas respostas ficaram salvas nesta sessão; avise a equipe para conferir o nome.',
-      components: [new ActionRowBuilder().addComponents(retry)]
-    });
-  }
-  if (!applicationChannelIsPrivate(destination, interaction.guild)) {
-    saveData();
-    const retry = new ButtonBuilder()
-      .setCustomId('application:next:4')
-      .setLabel('Tentar enviar novamente')
-      .setEmoji('🔄')
-      .setStyle(ButtonStyle.Primary);
-    return await interaction.editReply({
-      content: '🔒 Por segurança, o canal 📝・formulário precisa estar oculto para @everyone. A equipe deve ajustar as permissões antes de receber candidaturas.',
-      components: [new ActionRowBuilder().addComponents(retry)]
-    });
-  }
-  const botMember = await interaction.guild.members.fetchMe();
-  if (!destination.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)) {
-    saveData();
-    return await interaction.editReply('Não tenho permissão para enviar mensagens no canal 📝・formulário. Peça à equipe para liberar o envio para o bot.');
-  }
-
-  const applicationId = randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
-  const application = {
-    id: applicationId,
-    guildId: interaction.guildId,
-    userId: interaction.user.id,
-    username: interaction.user.username,
-    answers: { ...session.answers },
-    createdAt: new Date().toISOString()
-  };
-
-  try {
-    for (let index = 0; index < APPLICATION_QUESTIONS.length; index++) {
-      const fields = APPLICATION_QUESTIONS[index].map(question => ({
-        name: question.label,
-        value: String(application.answers[question.key] || '—').slice(0, 1024),
-        inline: false
-      }));
-      const applicationEmbed = embed(
-        `📝 CANDIDATURA DAWN STORE • ${index + 1}/4`,
-        `**Candidato:** <@${interaction.user.id}> (${interaction.user.username})\n**Protocolo:** ${applicationId}\n**Enviado:** <t:${Math.floor(Date.now() / 1000)}:F>`,
-        isChristmasTheme() ? 0xB93838 : GOLD
-      ).addFields(fields);
-      await destination.send({
-        content: index === 0 ? `📨 Nova candidatura de <@${interaction.user.id}> • protocolo **${applicationId}**` : `Continuação da candidatura **${applicationId}** • parte ${index + 1}/4`,
-        embeds: [applicationEmbed],
-        allowedMentions: index === 0 ? { users: [interaction.user.id] } : { parse: [] }
-      });
-    }
-  } catch (error) {
-    console.error('Falha ao publicar candidatura:', error);
-    saveData();
-    const retry = new ButtonBuilder()
-      .setCustomId('application:next:4')
-      .setLabel('Tentar enviar novamente')
-      .setEmoji('🔄')
-      .setStyle(ButtonStyle.Primary);
-    return await interaction.editReply({
-      content: '❌ Não consegui enviar o formulário à equipe. Suas respostas continuam salvas; tente novamente ou avise um supervisor.',
-      components: [new ActionRowBuilder().addComponents(retry)]
-    });
-  }
-
-  data.applications ||= [];
-  data.applications.push(application);
-  delete data.formSessions[interaction.user.id];
   saveData();
-  recordAudit(interaction.guild, 'application_submitted', interaction.user.id,
-    `Candidatura de staff enviada • protocolo ${applicationId}.`,
-    { targetId: interaction.user.id, meta: { applicationId } }
-  );
-  return await interaction.editReply({
-    content: '✅ Formulário enviado à equipe! Obrigado pelo interesse na DAWN STORE.',
-    components: []
-  });
+  return await deliverApplicationToReviewChannel(interaction, session);
 }
 
 async function handleOrderCloseButton(interaction) {
@@ -2993,28 +3045,68 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Somente supervisores autorizados podem publicar o formulário.', flags: MessageFlags.Ephemeral });
       await guild.channels.fetch().catch(() => null);
       const panelChannel = findTextChannelByName(guild, 'fazer formulário');
-      const destination = findTextChannelByName(guild, 'formulário');
-      if (!panelChannel || !destination) return await interaction.reply({ content: '❌ Preciso encontrar os canais ❄️・fazer-formulário e 📝・formulário. Confira os nomes.', flags: MessageFlags.Ephemeral });
-      if (!applicationChannelIsPrivate(destination, guild)) return await interaction.reply({ content: '🔒 O canal 📝・formulário precisa estar oculto para @everyone, pois recebe dados pessoais.', flags: MessageFlags.Ephemeral });
-      const panelEmbed = embed('❄️ DAWN STORE | RECRUTAMENTO', 'Quer fazer parte da equipe?\n\n📝 São **20 perguntas**, divididas em 4 etapas.\n🔒 Suas respostas serão enviadas somente ao canal privado da equipe.\n\nClique abaixo para começar sua candidatura.', isChristmasTheme() ? 0xB93838 : GOLD);
+      const destination = findTextChannelByName(guild, 'analise formularios');
+      if (!panelChannel || !destination) return await interaction.reply({ content: '❌ Preciso encontrar ❄️・fazer-formulário e ❄️・analise-formularios. Confira os nomes dos canais.', flags: MessageFlags.Ephemeral });
+      try {
+        await secureApplicationResultsChannel(guild, destination);
+      } catch (error) {
+        return await interaction.reply({ content: `🔒 Não consegui preparar o canal de resultados: ${error.message}`, flags: MessageFlags.Ephemeral });
+      }
+      const botMember = await guild.members.fetchMe();
+      if (!panelChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages) ||
+          !panelChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) {
+        return await interaction.reply({ content: 'Não tenho permissão para publicar no canal ❄️・fazer-formulário. Libere Ver Canal, Enviar Mensagens e Inserir Links para o bot.', flags: MessageFlags.Ephemeral });
+      }
+      const panelEmbed = embed('❄️ DAWN STORE | RECRUTAMENTO', 'Quer fazer parte da equipe?\n\n📝 São **20 perguntas**, divididas em 4 etapas.\n🔒 As candidaturas serão enviadas para um canal privado, acessível somente à liderança e ao bot.\n\nClique abaixo para começar sua candidatura.', isChristmasTheme() ? 0xB93838 : GOLD);
       const startButton = new ButtonBuilder().setCustomId('application:start').setLabel('Começar formulário').setEmoji('📝').setStyle(ButtonStyle.Success);
       await panelChannel.send({ embeds: [panelEmbed], components: [new ActionRowBuilder().addComponents(startButton)] });
-      return await interaction.reply({ content: `✅ Painel publicado em ${panelChannel}. As respostas serão encaminhadas para ${destination}.`, flags: MessageFlags.Ephemeral });
+      return await interaction.reply({ content: `✅ Painel publicado em ${panelChannel}. As candidaturas serão encaminhadas para ${destination}, com acesso protegido para a liderança.`, flags: MessageFlags.Ephemeral });
     }
 
     if (command === 'publicar-regras') {
       if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Somente supervisores autorizados podem publicar as regras.', flags: MessageFlags.Ephemeral });
       const channel = interaction.options.getChannel('canal') || interaction.channel;
-      const rules = embed(`${isChristmasTheme() ? '🎄' : '📜'} DAWN STORE | REGRAS DA LOJA`,
-        '**1. Compra e preço** — Confira fruta, valor e detalhes antes de confirmar o pedido.\n\n' +
-        '**2. Pagamento** — Pague somente pela cobrança Pix enviada pela equipe dentro do ticket oficial. Nunca envie dinheiro a terceiros.\n\n' +
-        '**3. Entrega** — Informe seu nick correto do Roblox e combine a troca pelo ticket. Não compartilhe senha, código ou acesso à sua conta.\n\n' +
-        '**4. Estoque e espera** — A disponibilidade é conferida pelo bot. Aguarde um atendente assumir o ticket e evite pedidos duplicados.\n\n' +
-        '**5. Segurança e respeito** — São proibidos golpes, spam, ameaças, discriminação e tentativas de enganar clientes ou equipe.\n\n' +
-        '**6. Problemas ou cancelamento** — Avise a equipe pelo ticket antes de confirmar a troca. Guarde o comprovante e não confirme uma entrega que ainda não recebeu.\n\n' +
-        'Dúvidas? Use os canais oficiais da DAWN STORE.', isChristmasTheme() ? 0xB93838 : GOLD);
+      const rules = embed(
+        `${isChristmasTheme() ? '🎄' : '📜'} DAWN STORE | 15 REGRAS OFICIAIS`,
+        '**1. Respeito é obrigatório** — Trate clientes, membros e equipe com educação.\n' +
+        '**2. Sem assédio ou discriminação** — Ofensas, preconceito, perseguição e ameaças não serão tolerados.\n' +
+        '**3. Sem spam ou flood** — Não repita mensagens, emojis, marcações ou abra tickets em sequência para chamar atenção.\n' +
+        '**4. Use os canais corretos** — Não desvie conversas, negociações ou denúncias para canais que não foram feitos para isso.\n' +
+        '**5. Divulgação só com autorização** — Anúncios, convites, links e propaganda de outras lojas ou servidores dependem de permissão da administração.\n' +
+        '**6. Proibido fingir ser outra pessoa** — Não se passe por dono, administrador, atendente, cliente ou representante da DAWN STORE.\n' +
+        '**7. Proteja suas informações** — Nunca compartilhe senha, token, código de verificação ou acesso à sua conta Roblox, Discord ou banco.\n' +
+        '**8. Cuidado com links e arquivos** — Não envie phishing, vírus, páginas falsas ou arquivos suspeitos; denuncie mensagens desse tipo à equipe.\n' +
+        '**9. Negociações somente pelo ticket oficial** — Confira produto, quantidade, preço e conta Roblox antes de prosseguir.\n' +
+        '**10. Pix somente pelo canal oficial** — Pague apenas os dados enviados pela equipe no ticket. A loja não pede pagamento para contas aleatórias por mensagem privada.\n' +
+        '**11. Comprovante verdadeiro** — É proibido editar, falsificar ou reutilizar comprovantes. A equipe confirma o recebimento antes de concluir o pedido.\n' +
+        '**12. Respeite estoque e fila** — Não pressione atendentes, não tente furar a fila e não abra pedidos duplicados para reservar a mesma fruta.\n' +
+        '**13. Confirme a entrega corretamente** — Não confirme uma troca antes de receber o item. Se houver problema, avise no próprio ticket e guarde as informações da negociação.\n' +
+        '**14. Proibido explorar falhas** — Não abuse de bugs do bot, do estoque, dos tickets ou dos sistemas da loja; informe a administração ao encontrar uma falha.\n' +
+        '**15. Decisões da equipe e recursos** — Respeite as orientações da moderação. Caso discorde de uma punição, peça revisão à liderança sem criar confusão ou usar contas alternativas.\n\n' +
+        '**⚖️ SISTEMA DE MEDIDAS DISCIPLINARES**\n' +
+        'A equipe considera a gravidade, as provas e o histórico. A sequência pode ser aplicada de forma progressiva, mas infrações graves podem pular etapas. Consulte as três medidas abaixo.',
+        isChristmasTheme() ? 0xB93838 : GOLD
+      );
+      rules.addFields(
+        {
+          name: '🟡 SISTEMA 1 — AVISO / ADVERTÊNCIA',
+          value: 'Para falhas leves, como spam inicial, desvio de assunto ou descumprimento pontual. A equipe explica a regra e registra o aviso quando necessário.'
+        },
+        {
+          name: '🟠 SISTEMA 2 — MUTE TEMPORÁRIO',
+          value: 'Para reincidência após aviso ou perturbação moderada. O membro perde temporariamente o direito de enviar mensagens; duração definida conforme gravidade e histórico.'
+        },
+        {
+          name: '🔴 SISTEMA 3 — BANIMENTO',
+          value: 'Medida máxima para golpes, fraude, roubo, phishing, ameaças, exposição de dados, raids, evasão de punição ou reincidência grave. Deve ser analisado e aplicado somente pela liderança autorizada, com registro de evidências.'
+        },
+        {
+          name: '📌 Transparência e revisão',
+          value: 'Punições não são brincadeira nem ferramenta de vingança. A equipe deve agir com provas, proporcionalidade e respeito. A liderança pode revisar uma medida quando houver erro ou nova evidência.'
+        }
+      );
       await channel.send({ embeds: [rules], allowedMentions: { parse: [] } });
-      return await interaction.reply({ content: `✅ Regras publicadas em ${channel}.`, flags: MessageFlags.Ephemeral });
+      return await interaction.reply({ content: `✅ As 15 regras e o sistema de aviso, mute e banimento foram publicados em ${channel}.`, flags: MessageFlags.Ephemeral });
     }
 
     // PUBLICAR HIERARQUIA
