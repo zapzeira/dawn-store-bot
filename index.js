@@ -3454,12 +3454,16 @@ client.on(Events.InteractionCreate, async interaction => {
         const favoriteMenu = new StringSelectMenuBuilder()
           .setCustomId("store:favorites-fruit")
           .setPlaceholder("⭐ Escolha uma das suas frutas favoritas")
-          .addOptions(favorites.map(fruit => ({
-            label: fruit,
-            value: fruit,
-            description: money(fruitPrice(fruit) || 0) + " • " +
-              availableAcrossAccounts(fruit) + " disponível(is)"
-          })));
+          .addOptions(favorites.map(fruit => {
+            const priced = loyaltyPriceFor(interaction.user.id, fruitPrice(fruit));
+            return {
+              label: fruit,
+              value: fruit,
+              description: money(priced.finalPrice || 0) +
+                (priced.discountPercent ? " (-" + priced.discountPercent + "% Clube DAWN)" : "") +
+                " • " + availableAcrossAccounts(fruit) + " disponível(is)"
+            };
+          }));
         return await interaction.reply({
           embeds: [embed("⭐ DAWN STORE | SEUS FAVORITOS", "Escolha uma fruta salva. O estoque será conferido novamente antes de abrir o ticket.")],
           components: [new ActionRowBuilder().addComponents(favoriteMenu)],
@@ -3472,11 +3476,16 @@ client.on(Events.InteractionCreate, async interaction => {
           .setCustomId('store:bundle')
           .setPlaceholder('🎁 Escolha um combo')
           .addOptions(
-            Object.entries(STORE_BUNDLES).map(([key, bundle]) => ({
-              label: bundle.name,
-              value: key,
-              description: `${money(bundle.price)} • ${bundle.description}`.slice(0, 100)
-            }))
+            Object.entries(STORE_BUNDLES).map(([key, bundle]) => {
+              const priced = loyaltyPriceFor(interaction.user.id, bundle.price);
+              return {
+                label: bundle.name,
+                value: key,
+                description: (money(priced.finalPrice) +
+                  (priced.discountPercent ? " (-" + priced.discountPercent + "% Clube DAWN)" : "") +
+                  " • " + bundle.description).slice(0, 100)
+              };
+            })
           );
         return await interaction.reply({
           embeds: [embed('🆕🎁 DAWN STORE | BUNDLES • VALE A PENA', 'Combos em destaque! Escolha seu pacote: o bot confere e reserva cada fruta antes de abrir o ticket.')],
@@ -3500,11 +3509,14 @@ client.on(Events.InteractionCreate, async interaction => {
         .addOptions(
           group.fruits.map(fruit => {
             const available = availableAcrossAccounts(fruit);
-            const price = fruitPrice(fruit);
+            const priced = loyaltyPriceFor(interaction.user.id, fruitPrice(fruit));
             const availabilityText = available > 0
               ? `${available} disponível(is)`
               : 'Sem estoque • clique para receber aviso';
-            const description = `${price ? money(price) : 'Preço em atualização'} • ${availabilityText}`;
+            const priceText = priced.finalPrice !== null
+              ? money(priced.finalPrice) + (priced.discountPercent ? " (-" + priced.discountPercent + "% Clube DAWN)" : "")
+              : "Preço em atualização";
+            const description = priceText + " • " + availabilityText;
             return {
               label: fruit,
               value: fruit,
@@ -3702,10 +3714,12 @@ client.on(Events.InteractionCreate, async interaction => {
         .setPlaceholder("🔎 Escolha a fruta encontrada")
         .addOptions(matches.map(fruit => {
           const info = fruitInfo(fruit);
+          const priced = loyaltyPriceFor(interaction.user.id, fruitPrice(fruit));
           return {
             label: fruit,
             value: fruit,
-            description: info.rarity + " • " + money(fruitPrice(fruit) || 0) +
+            description: info.rarity + " • " + money(priced.finalPrice || 0) +
+              (priced.discountPercent ? " (-" + priced.discountPercent + "% Clube DAWN)" : "") +
               " • " + availableAcrossAccounts(fruit) + " disponível(is)"
           };
         }));
