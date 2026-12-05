@@ -535,7 +535,8 @@ function ticketChannelName(order, position) {
     norm(item.robloxUsername || robloxUsernameForAccount(item.account)).replace(/\s+/g, '-')
   ))].filter(Boolean);
   const accountPart = accounts.join('-') || 'conta-pendente';
-  return `${String(position).padStart(2, '0')}-${fruitPart}-${accountPart}`
+  const claimedSuffix = order.assignedTo ? '-assumido' : '';
+  return `${String(position).padStart(2, '0')}-${fruitPart}-${accountPart}${claimedSuffix}`
     .replace(/[^a-z0-9-]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
@@ -2044,17 +2045,26 @@ async function handleOrderButton(interaction) {
         });
       }
 
+      if (order.assignedTo === interaction.user.id) {
+        return await interaction.editReply({
+          content: `Você já é responsável pelo pedido **${orderId}**.`
+        });
+      }
+
       order.assignedTo = interaction.user.id;
       order.claimedAt = new Date().toISOString();
 
       saveData();
       recordAudit(interaction.guild, 'ticket_claimed', interaction.user.id, `Pedido ${orderId} assumido por <@${interaction.user.id}>.`, { orderId, meta: { fruit: order.fruit } });
-      const orderMessage = order.messageId
-        ? await interaction.channel.messages.fetch(order.messageId).catch(() => null)
-        : null;
-      if (orderMessage) {
-        await orderMessage.edit({ embeds: [buildOrderEmbed(order)] }).catch(() => {});
-      }
+
+      // Aviso público dentro do ticket para o cliente saber quem está atendendo.
+      await interaction.channel.send({
+        content: `🙋 <@${order.userId}>, este pedido foi assumido por <@${interaction.user.id}>. Essa pessoa será responsável pelo seu atendimento neste ticket.`,
+        allowedMentions: { users: [order.userId, interaction.user.id] }
+      }).catch(error => {
+        console.error(`Não consegui publicar o aviso de responsável do pedido ${orderId}:`, error.message);
+      });
+
       await refreshQueueDisplays(interaction.guild);
 
       await log(
