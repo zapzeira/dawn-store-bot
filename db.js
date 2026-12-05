@@ -11,9 +11,9 @@ const DATA_FILE = path.join(ROOT, 'store-data.json');
 const TMP_FILE = `${DATA_FILE}.tmp`;
 const BACKUP_DIR = path.join(ROOT, 'backups');
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 const ACCOUNTS = ['Conta 1', 'Conta 2'];
-const OBJECT_KEYS = ['inventories', 'prices', 'orders', 'watchers', 'settings'];
+const OBJECT_KEYS = ['inventories', 'prices', 'orders', 'watchers', 'settings', 'formSessions'];
 const ARRAY_KEYS = [
   'reports',
   'staffHistory',
@@ -21,7 +21,8 @@ const ARRAY_KEYS = [
   'auditLogs',
   'giveaways',
   'communityEvents',
-  'suggestions'
+  'suggestions',
+  'applications'
 ];
 
 class DbError extends Error {
@@ -53,6 +54,8 @@ function defaultDb() {
     giveaways: [],
     communityEvents: [],
     suggestions: [],
+    applications: [],
+    formSessions: {},
     settings: {
       staffLogChannelId: null,
       logChannelId: null,
