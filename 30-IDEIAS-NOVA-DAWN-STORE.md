@@ -63,6 +63,18 @@ git pull origin main && npm run check && npm start
 3. No Discord, execute `/ticket-painel` no canal da loja para atualizar o painel existente.
 4. Para os canais públicos, configure ou confirme `/configurar-estoque-novo` e `/configurar-desempenho`.
 
+### Comandos da hyperatualização
+
+- `/estoque-limite-baixo fruta limite` — define o alerta daquela fruta; use limite `0` para desativar.
+- `/historico-estoque fruta quantidade` — supervisores consultam entradas, saídas e vendas registradas a partir desta versão.
+- `/historico-precos fruta` — mostra as alterações de preço registradas a partir desta versão.
+- `/cupom-criar codigo desconto usos validade_horas pedido_minimo` — supervisores criam promoções com limite de utilizações e prazo.
+- `/cupons` — clientes consultam códigos ativos e usos ainda disponíveis.
+- `/cupom-aplicar codigo` — o cliente aplica o desconto no próprio ticket, antes de a cobrança Pix ser emitida.
+- `/cupom-desativar codigo` — supervisores bloqueiam novas aplicações daquele código.
+
+Os cupons podem ser combinados com o desconto do Clube DAWN. A economia de cada benefício aparece separadamente no pedido e na cobrança Pix. O uso só é consumido quando a troca é concluída; se o pedido for cancelado, a reserva do cupom é liberada.
+
 Os favoritos, votos, alertas, histórico, limites de estoque e cupons são gravados nas configurações persistentes do bot. A atualização de código não altera preços, inventário, contas, pedidos ou reservas já existentes.
 
 **Importante:** os alertas de preço dependem de a equipe reduzir o preço usando `/preco-definir`. Os avisos de estoque dependem da equipe cadastrar corretamente cada entrada com `/estoque-adicionar`. O código passou pela validação de sintaxe; os novos comandos e fluxos de cupom/alerta ainda precisam de teste dentro do servidor Discord. Históricos começam a registrar dados a partir desta versão; não há reconstrução automática de movimentações antigas.
