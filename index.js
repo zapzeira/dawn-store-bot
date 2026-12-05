@@ -1919,6 +1919,10 @@ async function handleOrderDeleteDecision(interaction) {
     order.closeAcceptedBy = interaction.user.id;
     order.deleteScheduledAt = Date.now() + 20_000;
     saveData();
+    const deleteTimer = setTimeout(() => {
+      processDueTicketClosures(client).catch(error => console.error('Falha ao excluir ticket após 20 segundos:', error));
+    }, 20_050);
+    deleteTimer.unref?.();
     await interaction.message.edit({ components: [] }).catch(() => {});
     const components = [];
     if (!order.ratingAt) {
