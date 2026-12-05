@@ -31,6 +31,7 @@ function isTicketEvidenceEnabled() {
 }
 
 let loaded = false;
+let loadedFileSize = 0;
 let entriesByOrder = new Map();
 let lastByOrder = new Map();
 
@@ -75,7 +76,11 @@ function ensureLoaded() {
   if (!key) {
     throw new Error('Registro de evidências desativado. Configure TICKET_EVIDENCE_KEY no .env.');
   }
-  if (loaded) return key;
+  if (loaded) {
+    const currentSize = fs.existsSync(EVIDENCE_FILE) ? fs.statSync(EVIDENCE_FILE).size : 0;
+    if (currentSize === loadedFileSize) return key;
+    loaded = false;
+  }
 
   fs.mkdirSync(path.dirname(EVIDENCE_FILE), { recursive: true });
   entriesByOrder = new Map();
@@ -131,6 +136,7 @@ function ensureLoaded() {
     }
   }
 
+  loadedFileSize = fs.existsSync(EVIDENCE_FILE) ? fs.statSync(EVIDENCE_FILE).size : 0;
   loaded = true;
   return key;
 }
@@ -186,10 +192,16 @@ function appendTicketEvidence({ orderId, channelId, messageId, event, timestamp,
     payload: payload || {}
   });
   lastByOrder.set(id, { sequence: core.sequence, hash });
+  loadedFileSize = fs.statSync(EVIDENCE_FILE).size;
   return { sequence: core.sequence, hash };
 }
 
 function readTicketEvidence(orderId) {
+  // Releitura obrigatória na exportação: valida novamente o arquivo em disco,
+  // inclusive alterações ocorridas depois que o bot iniciou.
+  loaded = false;
+  entriesByOrder = new Map();
+  lastByOrder = new Map();
   ensureLoaded();
   const id = String(orderId || '').trim();
   const entries = entriesByOrder.get(id) || [];
