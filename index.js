@@ -5054,9 +5054,9 @@ client.on(Events.InteractionCreate, async interaction => {
       if (command === 'suporte-notas') {
         if (!isSupportGeneral(member)) return await interaction.reply({ content: '⛔ Somente Suporte Geral e liderança podem consultar notas internas.', flags: MessageFlags.Ephemeral });
         const notes = getSupportNotes(data, ticket.id).slice(-10).reverse();
-        const lines = notes.map((item, index) => (index + 1) + '. <@' + item.actorId + '> • <t:' + Math.floor(Date.parse(item.createdAt) / 1000) + ':R>\\n' + item.note);
+        const lines = notes.map((item, index) => (index + 1) + '. <@' + item.actorId + '> • <t:' + Math.floor(Date.parse(item.createdAt) / 1000) + ':R>\n' + item.note);
         return await interaction.reply({
-          embeds: [embed('🔐 NOTAS INTERNAS • ' + ticket.id, lines.length ? lines.join('\\n\\n').slice(0, 3900) : 'Não há notas internas neste ticket.')],
+          embeds: [embed('🔐 NOTAS INTERNAS • ' + ticket.id, lines.length ? lines.join('\n\n').slice(0, 3900) : 'Não há notas internas neste ticket.')],
           flags: MessageFlags.Ephemeral,
           allowedMentions: { parse: [] }
         });
