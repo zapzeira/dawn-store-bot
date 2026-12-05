@@ -103,6 +103,15 @@ const STORE_BUNDLES = {
     description: 'Tiger + Relâmpago + Dark'
   }
 };
+const LOYALTY_TIERS = [
+  { key:"bronze", minSpend:50, discount:3, label:"Bronze", roleName:"🥉・CLIENTE BRONZE" },
+  { key:"prata", minSpend:100, discount:5, label:"Prata", roleName:"🥈・CLIENTE PRATA" },
+  { key:"ouro", minSpend:200, discount:7, label:"Ouro", roleName:"🥇・CLIENTE OURO" },
+  { key:"platina", minSpend:350, discount:9, label:"Platina", roleName:"💠・CLIENTE PLATINA" },
+  { key:"diamante", minSpend:500, discount:11, label:"Diamante", roleName:"💎・CLIENTE DIAMANTE" },
+  { key:"elite", minSpend:750, discount:13, label:"Elite", roleName:"👑・CLIENTE ELITE" },
+  { key:"lendario", minSpend:1000, discount:15, label:"Lendário", roleName:"🌟・CLIENTE LENDÁRIO" }
+];
 const MAX_FRUIT_PRICE = 1000;
 const GIVEAWAY_CHECK_INTERVAL_MS = 30_000;
 const giveawayLocks = new Set();
@@ -280,6 +289,15 @@ function norm(value) {
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();
 }
+
+function roundMoney(value){return Math.round((Number(value)+Number.EPSILON)*100)/100;}
+function loyaltySpendFor(userId){data.settings.loyaltySpendByUser ||= {};const v=Number(data.settings.loyaltySpendByUser[userId]||0);return Number.isFinite(v)&&v>0?roundMoney(v):0;}
+function getLoyaltyProfile(userId){const spend=loyaltySpendFor(userId);let tier={key:"inicial",minSpend:0,discount:0,label:"Cliente DAWN",roleName:null};for(const c of LOYALTY_TIERS)if(spend>=c.minSpend)tier=c;const nextTier=LOYALTY_TIERS.find(c=>spend<c.minSpend)||null;const prev=tier.minSpend||0;const progress=nextTier?Math.max(0,Math.min(100,((spend-prev)/(nextTier.minSpend-prev))*100)):100;return {spend,tier,nextTier,amountToNext:nextTier?roundMoney(nextTier.minSpend-spend):0,progress};}
+function loyaltyPriceFor(userId,rawPrice){const base=Number(rawPrice);const profile=getLoyaltyProfile(userId);if(!Number.isFinite(base)||base<=0)return {basePrice:null,discountPercent:0,discountAmount:0,finalPrice:null,tier:profile.tier};const off=roundMoney(base*profile.tier.discount/100);return {basePrice:roundMoney(base),discountPercent:profile.tier.discount,discountAmount:off,finalPrice:roundMoney(base-off),tier:profile.tier};}
+function creditLoyaltySpend(userId,amount){const value=roundMoney(amount);if(!userId||!Number.isFinite(value)||value<=0)return null;data.settings.loyaltySpendByUser ||= {};const before=loyaltySpendFor(userId);const after=roundMoney(before+value);data.settings.loyaltySpendByUser[userId]=after;return {before,added:value,after,...getLoyaltyProfile(userId)};}
+function creditCompletedOrderToLoyalty(order){if(!order||order.loyaltyCreditedAt)return null;const paid=Number(order.price);if(!Number.isFinite(paid)||paid<=0)return null;const credit=creditLoyaltySpend(order.userId,paid);if(!credit)return null;order.loyaltyCreditedAt=new Date().toISOString();order.loyaltyCreditAmount=credit.added;order.loyaltySpendBefore=credit.before;order.loyaltySpendAfter=credit.after;order.loyaltyTierAfter=credit.tier.key;return credit;}
+async function syncLoyaltyRole(guild,userId,profile=getLoyaltyProfile(userId)){try{await guild.roles.fetch();const found=LOYALTY_TIERS.map(tier=>({tier,role:guild.roles.cache.find(role=>norm(role.name)===norm(tier.roleName))})).filter(x=>x.role);const active=profile.tier.discount>0?found.find(x=>x.tier.key===profile.tier.key)?.role||null:null;const target=await guild.members.fetch(userId);const remove=found.map(x=>x.role).filter(role=>target.roles.cache.has(role.id)&&role.id!==active?.id);if(remove.length)await target.roles.remove(remove,"DAWN STORE: atualização do nível de fidelidade");if(active&&!target.roles.cache.has(active.id))await target.roles.add(active,"DAWN STORE: cargo de fidelidade conquistado");return {ok:Boolean(!active||target.roles.cache.has(active.id)),roleName:active?.name||null,missingRoleName:profile.tier.discount>0&&!active?profile.tier.roleName:null};}catch(error){console.error("Falha ao sincronizar cargo de fidelidade:",error.message);return {ok:false,error:error.message,roleName:null,missingRoleName:null};}}
+function loyaltyProgressDescription(profile){const ladder=LOYALTY_TIERS.map(t=>"• "+money(t.minSpend)+" acumulados — **"+t.discount+"%** ("+t.label+")").join("\n");const next=profile.nextTier?"🎯 Próximo nível: **"+profile.nextTier.label+"** em "+money(profile.nextTier.minSpend)+"\nFaltam **"+money(profile.amountToNext)+"** ("+Math.floor(profile.progress)+"% do caminho).":"🏆 Você alcançou o nível máximo! Seu desconto é de **15%**.";return {ladder,next,current:profile.tier.discount>0?"**"+profile.tier.label+"** — **"+profile.tier.discount+"% de desconto**":"**Cliente DAWN** — continue comprando para desbloquear seu primeiro desconto."};}
 
 function findTextChannelByName(guild, name) {
   const wanted = norm(name);
@@ -690,7 +708,13 @@ function buildOrderEmbed(order) {
     { name: stockItems.length > 1 ? '🎁 Combo escolhido' : '🍈 Fruta escolhida', value: fruitDisplay, inline: true },
     { name: '🎮 Conta(s) Roblox da entrega', value: accountDisplay || order.robloxUsername || robloxUsernameForAccount(order.account), inline: true },
     { name: '🏷️ Categoria', value: order.rarity || (stockItems.length > 1 ? 'Bundle' : '—'), inline: true },
-    { name: '💰 Preço', value: price ? money(price) : 'Em atualização', inline: true },
+    { name: '💰 Total a pagar', value: price ? money(price) : 'Em atualização', inline: true },
+    { name: '🎖️ Clube DAWN', value: Number(order.loyaltyDiscountPercent) > 0
+      ? ((order.loyaltyTierAtOrder || 'Fidelidade') + " • " + order.loyaltyDiscountPercent + "% OFF\nDe " +
+        money(Number(order.basePrice) > 0 ? order.basePrice : price) + " por " + money(price) +
+        " (economia de " + money(order.loyaltyDiscountAmount || 0) + ")")
+      : "Sem desconto no momento. Consulte /fidelidade para ver como desbloquear.",
+      inline: true },
     { name: '⏱️ Tempo de espera', value: order.firstResponseAt
       ? `✅ Atendido após **${formatWaitDuration(order.createdAt, order.firstResponseAt)}**`
       : `⏳ Aguardando desde <t:${Math.floor((Date.parse(order.createdAt || '') || Date.now()) / 1000)}:R>`, inline: true },
@@ -784,7 +808,8 @@ function auditActionLabel(action) {
     suggestion_vote: 'Voto em sugestão',
     staff_log_channel_set: 'Canal de logs configurado',
     rating_submitted: 'Avaliação de cliente recebida',
-    price_alert_sent: 'Alerta de queda de preço enviado'
+    price_alert_sent: 'Alerta de queda de preço enviado',
+    loyalty_manual_credit: 'Crédito manual do Clube DAWN'
   };
   return labels[action] || String(action || 'Atividade registrada');
 }
@@ -1477,6 +1502,7 @@ async function openOrder(interaction, info) {
 
     const account = allocations[0].account;
     const savedPrice = Number(info.price) > 0 ? Number(info.price) : fruitPrice(info.fruit);
+    const customerPrice = loyaltyPriceFor(user.id, savedPrice);
     orderId = makeOrderId();
 
     // Reserva todas as unidades do combo antes de qualquer await.
@@ -1493,7 +1519,12 @@ async function openOrder(interaction, info) {
       rarity: info.rarity || (allocations.length > 1 ? 'Combo' : '—'),
       account,
       robloxUsername: [...new Set(allocations.map(item => item.robloxUsername))].join(', '),
-      price: savedPrice,
+      price: customerPrice.finalPrice ?? savedPrice,
+      basePrice: customerPrice.basePrice ?? savedPrice,
+      loyaltyDiscountPercent: customerPrice.discountPercent,
+      loyaltyDiscountAmount: customerPrice.discountAmount,
+      loyaltyTierAtOrder: customerPrice.tier.key,
+      loyaltySpendAtOrder: loyaltySpendFor(user.id),
       status: 'open',
       assignedTo: null,
       friendConfirmedAt: null,
@@ -1678,6 +1709,11 @@ function buildStorePanel() {
     {
       name: "🆕 🎁 COMBOS EM DESTAQUE • VALE A PENA",
       value: bundlesText.slice(0, 1024),
+      inline: false
+    },
+    {
+      name: "🎖️ CLUBE DAWN | DESCONTO PROGRESSIVO",
+      value: "R$ 50: 3% • R$ 100: 5% • R$ 200: 7% • R$ 350: 9% • R$ 500: 11% • R$ 750: 13% • R$ 1.000: 15%\nConsulte seu progresso com **/fidelidade**.",
       inline: false
     },
     {
@@ -2782,7 +2818,17 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("duvidas")
-    .setDescription("Mostra respostas rápidas sobre compras e atendimento")
+    .setDescription("Mostra respostas rápidas sobre compras e atendimento"),
+  new SlashCommandBuilder()
+    .setName("fidelidade")
+    .setDescription("Consulta seu total acumulado, nível e desconto do Clube DAWN"),
+
+  new SlashCommandBuilder()
+    .setName("fidelidade-creditar")
+    .setDescription("Supervisor: importa compras antigas confirmadas")
+    .addUserOption(o => o.setName("cliente").setDescription("Cliente").setRequired(true))
+    .addNumberOption(o => o.setName("valor").setDescription("Valor em reais").setMinValue(0.01).setMaxValue(1000000).setRequired(true))
+    .addStringOption(o => o.setName("motivo").setDescription("Referência da compra").setMaxLength(150).setRequired(false))
 ];
 
 // =========================================================
@@ -2881,6 +2927,15 @@ async function handlePixProductSelect(interaction) {
     { name: '🔑 Chave Pix', value: `\`${String(pixKey).slice(0, 200)}\``, inline: false },
     { name: '📎 Comprovante', value: 'Envie a imagem ou PDF do comprovante aqui no ticket. Não envie dados bancários de terceiros.' }
   );
+  if (Number(order.loyaltyDiscountPercent) > 0) {
+    payment.addFields({
+      name: "🎖️ Desconto Clube DAWN",
+      value: order.loyaltyDiscountPercent + "% OFF • De " +
+        money(order.basePrice || price) + " por " + money(price) +
+        " • Economia de " + money(order.loyaltyDiscountAmount || 0),
+      inline: false
+    });
+  }
   const buttons = new ActionRowBuilder().addComponents(
     new ButtonBuilder()
       .setCustomId(`pix:paid:${order.id}`)
@@ -3075,11 +3130,32 @@ async function handleOrderButton(interaction) {
       order.status = 'completed';
       order.completedBy = interaction.user.id;
       order.completedAt = new Date().toISOString();
+      const loyaltyCredit = creditCompletedOrderToLoyalty(order);
 
       saveData();
       recordAudit(interaction.guild, 'order_completed', interaction.user.id, `Pedido ${orderId} de ${order.fruit} concluído.`, {
         orderId, targetId: order.userId, meta: { fruit: order.fruit, items: orderItems, amount: order.price || null, assignedTo: order.assignedTo || interaction.user.id, confirmedBy: interaction.user.id }
       });
+      if (loyaltyCredit) {
+        const roleSync = await syncLoyaltyRole(interaction.guild, order.userId, loyaltyCredit);
+        let rewardNotice = "";
+        if (loyaltyCredit.tier.discount > 0 && roleSync.ok) {
+          rewardNotice = "Seu cargo **" + (roleSync.roleName || loyaltyCredit.tier.roleName) + "** foi atualizado.";
+        } else if (roleSync.missingRoleName) {
+          rewardNotice = "O desconto já está salvo; falta criar o cargo **" + roleSync.missingRoleName + "**.";
+        } else if (loyaltyCredit.tier.discount > 0) {
+          rewardNotice = "O desconto já está salvo; confira Gerenciar Cargos e a hierarquia do bot.";
+        } else {
+          rewardNotice = "Faltam **" + money(loyaltyCredit.amountToNext) + "** para o próximo nível (" + loyaltyCredit.nextTier.discount + "%).";
+        }
+        await interaction.channel.send({
+          content: "<@" + order.userId + "> 🎖️ **CLUBE DAWN atualizado!**\nCompra creditada: **" +
+            money(loyaltyCredit.added) + "** • Total acumulado: **" + money(loyaltyCredit.after) +
+            "**\nNível: **" + loyaltyCredit.tier.label + "** • Desconto nos próximos pedidos: **" +
+            loyaltyCredit.tier.discount + "%**.\n" + rewardNotice,
+          allowedMentions: { users: [order.userId] }
+        }).catch(error => console.error("Falha ao avisar cliente sobre fidelidade:", error.message));
+      }
       await refreshQueueDisplays(interaction.guild);
 
       await interaction.channel.permissionOverwrites.edit(
@@ -3529,6 +3605,61 @@ client.on(Events.InteractionCreate, async interaction => {
       : null;
 
     // FERRAMENTAS DO CLIENTE: FAVORITOS, PESQUISA, PEDIDOS E ALERTAS
+
+    if (command === "fidelidade") {
+      const profile = getLoyaltyProfile(interaction.user.id);
+      const details = loyaltyProgressDescription(profile);
+      let roleLine = "Seu primeiro cargo será liberado ao alcançar R$ 50.";
+      if (profile.tier.discount > 0) {
+        const roleSync = await syncLoyaltyRole(guild, interaction.user.id, profile);
+        if (roleSync.ok) {
+          roleLine = "Cargo sincronizado: " + (roleSync.roleName || profile.tier.roleName);
+        } else if (roleSync.missingRoleName) {
+          roleLine = "Crie o cargo com este nome exato: " + roleSync.missingRoleName;
+        } else {
+          roleLine = "Confira se o bot tem Gerenciar Cargos e está acima dos cargos de cliente.";
+        }
+      }
+      const description = "💰 Gasto acumulado: " + money(profile.spend) + "\n" +
+        "🏅 Seu nível: " + details.current + "\n" + details.next + "\n" +
+        roleLine + "\n\nTabela de benefícios:\n" + details.ladder +
+        "\n\nSó contam compras com Pix conferido e troca concluída. O desconto vale nos próximos pedidos.";
+      return await interaction.reply({
+        embeds: [embed("🎖️ DAWN STORE | CLUBE DAWN", description)],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === "fidelidade-creditar") {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({ content: "⛔ Apenas supervisores autorizados podem importar compras anteriores.", flags: MessageFlags.Ephemeral });
+      }
+      const customer = interaction.options.getUser("cliente", true);
+      const amount = roundMoney(interaction.options.getNumber("valor", true));
+      const reason = interaction.options.getString("motivo") || "Compra anterior confirmada";
+      if (customer.bot || amount <= 0) {
+        return await interaction.reply({ content: "Cliente ou valor inválido.", flags: MessageFlags.Ephemeral });
+      }
+      const credit = creditLoyaltySpend(customer.id, amount);
+      saveData();
+      const roleSync = await syncLoyaltyRole(guild, customer.id, credit);
+      recordAudit(guild, "loyalty_manual_credit", interaction.user.id,
+        "Crédito manual de " + money(amount) + " para <@" + customer.id + ">: " + reason + ".",
+        { targetId: customer.id, meta: { amount, totalSpend: credit.after, tier: credit.tier.key } });
+      let roleNotice = "";
+      if (credit.tier.discount > 0 && roleSync.ok) {
+        roleNotice = " Cargo atualizado: " + (roleSync.roleName || credit.tier.roleName) + ".";
+      } else if (roleSync.missingRoleName) {
+        roleNotice = " Crie o cargo " + roleSync.missingRoleName + " para o bot atribuí-lo.";
+      } else if (credit.tier.discount > 0) {
+        roleNotice = " Confira Gerenciar Cargos e a hierarquia do bot.";
+      }
+      return await interaction.reply({
+        content: "✅ Crédito de " + money(amount) + " registrado para <@" + customer.id + ">. Total: " + money(credit.after) + ". Nível: " + credit.tier.label + " • " + credit.tier.discount + "%." + roleNotice,
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { users: [customer.id] }
+      });
+    }
 
     if (command === "favorito-adicionar" || command === "favorito-remover") {
       const info = fruitInfo(interaction.options.getString("fruta", true));
