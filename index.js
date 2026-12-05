@@ -851,10 +851,19 @@ function staffLogChannel(guild) {
 
 async function log(guild, messageEmbed) {
   const channel = staffLogChannel(guild);
+  if (!channel) return;
 
-  if (channel) {
-    await channel.send({ embeds: [messageEmbed] }).catch(console.error);
+  // O canal interno de logs nunca deve se sobrepor aos feeds públicos.
+  const publicChannelIds = [
+    data.settings?.performanceChannelId,
+    data.settings?.deliveryChannelId
+  ].filter(Boolean);
+  if (publicChannelIds.includes(channel.id)) {
+    console.warn('Canal de logs internos aponta para um canal público; envio geral bloqueado para preservar os feeds.');
+    return;
   }
+
+  await channel.send({ embeds: [messageEmbed] }).catch(console.error);
 }
 
 async function announceCompletedDelivery(guild, order, actorId) {
@@ -4732,13 +4741,20 @@ client.on(Events.InteractionCreate, async interaction => {
 
     // PAINEL DE CONTROLE RESTRITO A SUPERVISOR ADMIN OU SUPERIOR
 
-    if (['configurar-desempenho', 'configurar-funcionamento', 'configurar-entregas', 'tema-loja'].includes(command)) {
-      if (!member || !isAdminOrAbove(member)) {
+    if (['configurar-desempenho', 'configurar-funcionamento', 'configurar-entregas'].includes(command)) {
+      if (!member || !isOrderManager(member)) {
         return await interaction.reply({
-          content: '⛔ Este painel é restrito a Supervisor Admin e cargos acima.',
+          content: '⛔ Somente o dono, administradores e supervisores podem configurar os canais da loja.',
           flags: MessageFlags.Ephemeral
         });
       }
+    }
+
+    if (command === 'tema-loja' && (!member || !isAdminOrAbove(member))) {
+      return await interaction.reply({
+        content: '⛔ Este painel é restrito a Supervisor Admin e cargos acima.',
+        flags: MessageFlags.Ephemeral
+      });
     }
 
     if (['configurar-desempenho', 'configurar-funcionamento'].includes(command)) {
