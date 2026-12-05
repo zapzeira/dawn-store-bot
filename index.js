@@ -4080,7 +4080,8 @@ client.on(Events.InteractionCreate, async interaction => {
           "**Quando a equipe atende?**\nA fila funciona no horário configurado no servidor. Fora dele, o pedido permanece registrado.\n\n" +
           "**Como funciona o pagamento?**\nA equipe orienta pelo ticket oficial. Só considere o Pix confirmado depois da conferência da equipe no próprio pedido.\n\n" +
           "**Como recebo aviso de reposição?**\nSelecione uma fruta sem estoque na loja e clique no botão de aviso.\n\n" +
-          "**Como salvo uma fruta?**\nUse /favorito-adicionar. Para preço, use /alerta-preco.")
+          "**Como salvo uma fruta?**\nUse /favorito-adicionar. Para preço, use /alerta-preco.\n\n" +
+          "**Tem cupom promocional?**\nConsulte /cupons e aplique com /cupom-aplicar dentro do seu ticket, antes de a equipe emitir o Pix.")
         ],
         flags: MessageFlags.Ephemeral
       });
