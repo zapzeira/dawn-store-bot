@@ -2414,6 +2414,10 @@ async function handleOrderButton(interaction) {
       });
     }
 
+    if (order.deleteScheduledAt) {
+      return await interaction.editReply({ content: 'O cliente já confirmou a exclusão deste ticket. As ações do pedido foram bloqueadas.' });
+    }
+
     if (order.status !== 'open') {
       return await interaction.editReply({
         content: 'Este pedido já foi encerrado.'
