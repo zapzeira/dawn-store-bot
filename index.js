@@ -13,9 +13,6 @@ const {
   ButtonStyle,
   StringSelectMenuBuilder,
   UserSelectMenuBuilder,
-  ModalBuilder,
-  TextInputBuilder,
-  TextInputStyle,
   ChannelType,
   PermissionFlagsBits,
   MessageFlags
@@ -175,7 +172,8 @@ const client = new Client({
   intents: [
     GatewayIntentBits.Guilds,
     GatewayIntentBits.GuildMembers,
-    GatewayIntentBits.GuildMessages
+    GatewayIntentBits.GuildMessages,
+    GatewayIntentBits.MessageContent
   ]
 });
 // =========================================================
@@ -577,8 +575,8 @@ function formatWaitDuration(startValue, endValue) {
 function buildOrderEmbed(order) {
   const position = queuePosition(order.id);
   const hoursMessage = isQueueHours()
-    ? `🕐 A equipe está fora do horário de atendimento (${data.settings.queueStartHour}h às ${data.settings.queueEndHour}h, horário de Brasília). Seu pedido fica aguardando na fila.`
-    : '🟢 A equipe pode atender. Os pedidos aguardam um funcionário assumir.';
+    ? '🟢 A equipe está dentro do horário de atendimento e pode assumir seu pedido.'
+    : `🕐 A equipe está fora do horário de atendimento (${data.settings.queueStartHour}h às ${data.settings.queueEndHour}h, horário de Brasília). Seu pedido fica aguardando na fila.`;
   const queueMessage = position
     ? `📍 **Sua posição atual na fila: ${position}º**. A fila prioriza quem está esperando há mais tempo.`
     : order.assignedTo
@@ -1689,249 +1687,469 @@ const APPLICATION_QUESTIONS = [
   ]
 ];
 
-function buildApplicationModal(stage) {
-  const questions = APPLICATION_QUESTIONS[stage - 1];
-  if (!questions) throw new Error('Etapa de formulário inválida.');
-  const modal = new ModalBuilder()
-    .setCustomId(`application:modal:${stage}`)
-    .setTitle(`Candidatura DAWN STORE • Etapa ${stage}/4`);
-  modal.addComponents(...questions.map(question =>
-    new ActionRowBuilder().addComponents(
-      new TextInputBuilder()
-        .setCustomId(question.key)
-        .setLabel(question.label)
-        .setStyle(question.short ? TextInputStyle.Short : TextInputStyle.Paragraph)
-        .setRequired(question.required !== false)
-        .setMaxLength(question.maxLength || 700)
-        .setPlaceholder(question.placeholder || 'Digite sua resposta')
-    )
-  ));
-  return modal;
+const APPLICATION_SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+function applicationLeadershipRoles(guild) {
+  return ["dawn", "head", "admin"].map(key => findRole(guild, key));
 }
 
-function findTextChannelByName(guild, targetName) {
-  const wanted = norm(targetName);
-  return guild.channels.cache.find(channel =>
-    channel.type === ChannelType.GuildText && norm(channel.name) === wanted
-  ) || null;
+function isApplicationLeadership(member) {
+  if (!member || member.user?.bot) return false;
+  if (member.id === member.guild.ownerId) return true;
+  return ["owner", "dawn", "head", "admin"].some(key => {
+    const role = findRole(member.guild, key);
+    return role && member.roles.cache.has(role.id);
+  });
 }
 
-async function secureApplicationResultsChannel(guild, channel) {
-  const botMember = await guild.members.fetchMe();
-  const botPermissions = channel.permissionsFor(botMember);
-  if (!botPermissions?.has(PermissionFlagsBits.ManageChannels)) {
-    throw new Error('O bot precisa da permissão Gerenciar Canais para proteger o canal de análise.');
-  }
-
-  const leadershipRoles = ['dawn', 'head', 'admin'].map(key => findRole(guild, key));
-  if (leadershipRoles.some(role => !role)) {
-    throw new Error('Não localizei Supervisor Dawn, Supervisor Head e Supervisor Admin. Confira os nomes desses cargos.');
-  }
-
-  const ownerRole = findRole(guild, 'owner');
-  const access = [
+function applicationTicketOverwrites(guild, userId, leadershipRoles) {
+  const allow = [
+    PermissionFlagsBits.ViewChannel,
+    PermissionFlagsBits.SendMessages,
+    PermissionFlagsBits.ReadMessageHistory,
+    PermissionFlagsBits.AttachFiles,
+    PermissionFlagsBits.EmbedLinks
+  ];
+  const entries = [
     { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-    ...leadershipRoles.map(role => ({
-      id: role.id,
-      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory]
-    })),
-    ...(ownerRole ? [{
-      id: ownerRole.id,
-      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory]
-    }] : []),
+    ...leadershipRoles.map(role => ({ id: role.id, allow })),
+    {
+      id: userId,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.EmbedLinks
+      ]
+    },
     {
       id: guild.ownerId,
-      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory]
+      allow
     },
     {
       id: client.user.id,
-      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.EmbedLinks]
+      allow: [
+        ...allow,
+        PermissionFlagsBits.ManageChannels,
+        PermissionFlagsBits.ManageMessages
+      ]
     }
   ];
-  const uniqueAccess = [...new Map(access.map(item => [item.id, item])).values()];
-  await channel.permissionOverwrites.set(uniqueAccess, 'DAWN STORE: restringir candidaturas à liderança');
-  const refreshedPermissions = channel.permissionsFor(botMember);
-  if (!refreshedPermissions?.has(PermissionFlagsBits.SendMessages) ||
-      !refreshedPermissions?.has(PermissionFlagsBits.EmbedLinks)) {
-    throw new Error('O bot precisa de Ver Canal, Enviar Mensagens e Inserir Links no canal de análise.');
-  }
+  return [...new Map(entries.map(entry => [entry.id, entry])).values()];
 }
 
-async function handleApplicationButton(interaction) {
+async function ensureApplicationCategory(guild, leadershipRoles) {
+  const categoryName = "📨 | CANDIDATURAS";
+  let category = guild.channels.cache.find(channel =>
+    channel.type === ChannelType.GuildCategory &&
+    norm(channel.name) === norm(categoryName)
+  );
+  if (category) return category;
+
+  const staffAllow = [
+    PermissionFlagsBits.ViewChannel,
+    PermissionFlagsBits.SendMessages,
+    PermissionFlagsBits.ReadMessageHistory,
+    PermissionFlagsBits.AttachFiles,
+    PermissionFlagsBits.EmbedLinks
+  ];
+  const overwrites = [
+    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    ...leadershipRoles.map(role => ({ id: role.id, allow: staffAllow })),
+    { id: guild.ownerId, allow: staffAllow },
+    {
+      id: client.user.id,
+      allow: [...staffAllow, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages]
+    }
+  ];
+  return await guild.channels.create({
+    name: categoryName,
+    type: ChannelType.GuildCategory,
+    permissionOverwrites: [...new Map(overwrites.map(entry => [entry.id, entry])).values()]
+  });
+}
+
+function buildApplicationQuestionEmbeds() {
+  return APPLICATION_QUESTIONS.map((questions, groupIndex) => {
+    const firstNumber = groupIndex * 5 + 1;
+    const description = questions.map((question, index) => {
+      const number = firstNumber + index;
+      const optional = question.required === false ? " _(opcional)_" : "";
+      return "**" + number + ". " + question.label + "**" + optional;
+    }).join("\n\n");
+    return embed(
+      "📝 PERGUNTAS " + firstNumber + "–" + (firstNumber + questions.length - 1),
+      description,
+      isChristmasTheme() ? 0xB93838 : GOLD
+    );
+  });
+}
+
+function buildApplicationSubmitRow() {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId("application:submit")
+      .setLabel("Enviar candidatura para análise")
+      .setEmoji("📨")
+      .setStyle(ButtonStyle.Success)
+  );
+}
+
+function buildInterviewFinishRow(userId) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId("application:finish-interview:" + userId)
+      .setLabel("Registrar entrevista na análise")
+      .setEmoji("📋")
+      .setStyle(ButtonStyle.Primary)
+  );
+}
+
+async function openApplicationTicket(interaction, mode) {
   if (!interaction.guild) {
-    return await interaction.reply({ content: 'Este formulário só pode ser preenchido no servidor.', flags: MessageFlags.Ephemeral });
+    return await interaction.reply({
+      content: "Este formulário só pode ser iniciado dentro do servidor.",
+      flags: MessageFlags.Ephemeral
+    });
   }
-  const [, action, stageRaw] = interaction.customId.split(':');
-  if (action === 'start') {
-    data.formSessions ||= {};
-    data.formSessions[interaction.user.id] = {
-      guildId: interaction.guildId,
-      stage: 1,
-      answers: {},
-      createdAt: new Date().toISOString()
-    };
-    saveData();
-    return await interaction.showModal(buildApplicationModal(1));
-  }
-  if (action === 'next') {
-    const stage = Number(stageRaw);
-    const session = data.formSessions?.[interaction.user.id];
-    if (!session || session.guildId !== interaction.guildId ||
-        Date.now() - (Date.parse(session.createdAt) || 0) > 24 * 60 * 60 * 1000 ||
-        session.stage !== stage) {
-      return await interaction.reply({
-        content: '⏳ Sua sessão de formulário expirou. Clique novamente em “Começar formulário” no painel.',
-        flags: MessageFlags.Ephemeral
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  data.formSessions ||= {};
+  const userId = interaction.user.id;
+  const existing = data.formSessions[userId];
+  if (existing && existing.guildId === interaction.guildId && !existing.submittedAt &&
+      existing.channelId && Date.now() - (Date.parse(existing.createdAt) || 0) < APPLICATION_SESSION_MAX_AGE_MS) {
+    const existingChannel = interaction.guild.channels.cache.get(existing.channelId)
+      || await interaction.guild.channels.fetch(existing.channelId).catch(() => null);
+    if (existingChannel) {
+      return await interaction.editReply({
+        content: "Você já tem uma candidatura aberta: " + existingChannel + ". Continue por lá para não perder suas respostas."
       });
     }
-    return await interaction.showModal(buildApplicationModal(stage));
   }
-  if (action === 'retry') {
-    const session = data.formSessions?.[interaction.user.id];
-    if (!session || session.guildId !== interaction.guildId || session.stage !== 4 ||
-        Date.now() - (Date.parse(session.createdAt) || 0) > 24 * 60 * 60 * 1000) {
-      return await interaction.reply({ content: '⏳ Não encontrei uma candidatura pendente. Comece novamente pelo painel.', flags: MessageFlags.Ephemeral });
-    }
-    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-    return await deliverApplicationToReviewChannel(interaction, session);
-  }
-}
+  if (existing) delete data.formSessions[userId];
 
-async function deliverApplicationToReviewChannel(interaction, session) {
-  await interaction.guild.channels.fetch().catch(() => null);
-  const savedChannelId = data.settings?.applicationResultsChannelId;
-  let destination = savedChannelId
-    ? interaction.guild.channels.cache.get(savedChannelId)
-      || await interaction.guild.channels.fetch(savedChannelId).catch(() => null)
-    : null;
-  if (!destination || destination.type !== ChannelType.GuildText) {
-    destination = findTextChannelByName(interaction.guild, 'analise formularios');
-  }
-  if (!destination) {
-    const retry = new ButtonBuilder()
-      .setCustomId('application:retry')
-      .setLabel('Tentar enviar novamente')
-      .setEmoji('🔄')
-      .setStyle(ButtonStyle.Primary);
+  const leadershipRoles = applicationLeadershipRoles(interaction.guild);
+  if (leadershipRoles.some(role => !role)) {
+    saveData();
     return await interaction.editReply({
-      content: '⚠️ Não encontrei o canal ❄️・analise-formularios. Suas respostas continuam salvas; confira o nome do canal e tente novamente.',
-      components: [new ActionRowBuilder().addComponents(retry)]
+      content: "Não encontrei os três cargos necessários: Supervisor Dawn, Supervisor Head e Supervisor Admin. Confira os nomes dos cargos e tente novamente."
     });
   }
 
-  try {
-    await secureApplicationResultsChannel(interaction.guild, destination);
-    if (data.settings.applicationResultsChannelId !== destination.id) {
-      data.settings.applicationResultsChannelId = destination.id;
-      saveData();
-    }
-  } catch (error) {
-    const retry = new ButtonBuilder()
-      .setCustomId('application:retry')
-      .setLabel('Tentar novamente')
-      .setEmoji('🔄')
-      .setStyle(ButtonStyle.Primary);
-    return await interaction.editReply({
-      content: `🔒 Não consegui proteger o canal ❄️・analise-formularios: ${error.message} Suas respostas continuam salvas.`,
-      components: [new ActionRowBuilder().addComponents(retry)]
-    });
-  }
+  const category = await ensureApplicationCategory(interaction.guild, leadershipRoles);
+  const username = norm(interaction.user.username).replace(/\s+/g, "-").slice(0, 35) || "candidato";
+  const channelPrefix = mode === "personal" ? "entrevista-" : "formulario-";
+  const channel = await interaction.guild.channels.create({
+    name: (channelPrefix + username).slice(0, 95),
+    type: ChannelType.GuildText,
+    parent: category.id,
+    topic: "Candidatura " + mode + " • usuário " + userId,
+    permissionOverwrites: applicationTicketOverwrites(interaction.guild, userId, leadershipRoles)
+  });
 
-  session.applicationId ||= randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
-  session.submittedAt ||= new Date().toISOString();
-  session.sentParts ||= [];
+  const session = {
+    applicationId: randomUUID().replace(/-/g, "").slice(0, 8).toUpperCase(),
+    guildId: interaction.guildId,
+    userId,
+    username: interaction.user.username,
+    mode,
+    channelId: channel.id,
+    categoryId: category.id,
+    createdAt: new Date().toISOString(),
+    status: "open",
+    responses: [],
+    reviewPartsSent: []
+  };
+  data.formSessions[userId] = session;
   saveData();
 
   try {
-    for (let index = 0; index < APPLICATION_QUESTIONS.length; index++) {
-      if (session.sentParts.includes(index)) continue;
-      const fields = APPLICATION_QUESTIONS[index].map(question => ({
-        name: question.label,
-        value: String(session.answers[question.key] || '—').slice(0, 1024),
-        inline: false
-      }));
-      const applicationEmbed = embed(
-        `📝 CANDIDATURA DAWN STORE • ${index + 1}/4`,
-        `**Candidato:** <@${interaction.user.id}> (${interaction.user.username})\n**Protocolo:** ${session.applicationId}\n**Enviado:** <t:${Math.floor(Date.parse(session.submittedAt) / 1000)}:F>`,
-        isChristmasTheme() ? 0xB93838 : GOLD
-      ).addFields(fields);
-      await destination.send({
-        content: index === 0
-          ? `📨 Nova candidatura de <@${interaction.user.id}> • protocolo **${session.applicationId}**`
-          : `Continuação da candidatura **${session.applicationId}** • parte ${index + 1}/4`,
-        embeds: [applicationEmbed],
-        allowedMentions: index === 0 ? { users: [interaction.user.id] } : { parse: [] }
+    if (mode === "bot") {
+      const intro = embed(
+        "🤖 DAWN STORE | FORMULÁRIO PELO BOT",
+        "Responda às **20 perguntas** abaixo diretamente neste ticket.\n\n" +
+        "Para ficar mais fácil, organize suas respostas em blocos: **1–5, 6–10, 11–15 e 16–20**. " +
+        "Pode enviar mais de uma mensagem por bloco. Numere as respostas para a liderança conseguir avaliar tudo.\n\n" +
+        "Quando terminar, clique em **Enviar candidatura para análise**. Você pode mandar correções antes de enviar."
+      );
+      await channel.send({
+        content: "<@" + userId + ">",
+        embeds: [intro, ...buildApplicationQuestionEmbeds()],
+        components: [buildApplicationSubmitRow()],
+        allowedMentions: { users: [userId] }
       });
-      session.sentParts.push(index);
-      saveData();
+    } else {
+      const botMember = await interaction.guild.members.fetchMe();
+      const canPingRoles = botMember.permissions.has(PermissionFlagsBits.MentionEveryone) ||
+        leadershipRoles.every(role => role.mentionable);
+      const roleText = canPingRoles
+        ? leadershipRoles.map(role => "<@&" + role.id + ">").join(" ")
+        : leadershipRoles.map(role => "**@" + role.name + "**").join(" • ");
+      const interviewEmbed = embed(
+        "🎙️ DAWN STORE | ENTREVISTA PELO DISCORD",
+        "Este ticket foi aberto para uma entrevista pessoal.\n\n" +
+        "O candidato e a liderança podem conversar normalmente por aqui. " +
+        "Depois da entrevista, um dos três supervisores deve clicar em **Registrar entrevista na análise** para enviar o histórico ao canal privado de análise.\n\n" +
+        (canPingRoles ? "A supervisão foi notificada neste ticket." : "⚠️ Os cargos foram identificados, mas o bot não consegue notificá-los. Habilite Menção a @everyone/@cargos para o bot ou torne os três cargos mencionáveis.")
+      );
+      await channel.send({
+        content: roleText + "\n<@" + userId + ">",
+        embeds: [interviewEmbed],
+        components: [buildInterviewFinishRow(userId)],
+        allowedMentions: canPingRoles
+          ? { roles: leadershipRoles.map(role => role.id), users: [userId] }
+          : { users: [userId], parse: [] }
+      });
     }
   } catch (error) {
-    console.error('Falha ao publicar candidatura no canal de análise:', error);
-    const retry = new ButtonBuilder()
-      .setCustomId('application:retry')
-      .setLabel('Continuar envio')
-      .setEmoji('🔄')
-      .setStyle(ButtonStyle.Primary);
-    return await interaction.editReply({
-      content: '❌ O envio parou por um erro do Discord. As partes que já chegaram não serão duplicadas; clique para continuar.',
-      components: [new ActionRowBuilder().addComponents(retry)]
+    delete data.formSessions[userId];
+    saveData();
+    await channel.delete("Não foi possível iniciar o formulário").catch(() => {});
+    throw error;
+  }
+
+  recordAudit(interaction.guild, "application_ticket_opened", userId,
+    "Ticket de candidatura aberto pelo método " + mode + ".",
+    { targetId: userId, meta: { applicationId: session.applicationId, mode } }
+  );
+  return await interaction.editReply({
+    content: "✅ Seu ticket de candidatura está pronto: " + channel + ". " +
+      (mode === "bot"
+        ? "As 20 perguntas já estão lá. Responda no próprio canal e envie quando terminar."
+        : "Os três supervisores foram chamados para conduzir sua entrevista.")
+  });
+}
+
+async function getApplicationReviewChannel(guild) {
+  await guild.channels.fetch().catch(() => null);
+  const savedChannelId = data.settings?.applicationResultsChannelId;
+  let destination = savedChannelId
+    ? guild.channels.cache.get(savedChannelId) || await guild.channels.fetch(savedChannelId).catch(() => null)
+    : null;
+  if (!destination || destination.type !== ChannelType.GuildText) {
+    destination = findTextChannelByName(guild, "analise formularios");
+  }
+  if (!destination) {
+    throw new Error("Não encontrei o canal ❄️・analise-formularios.");
+  }
+  await secureApplicationResultsChannel(guild, destination);
+  if (data.settings.applicationResultsChannelId !== destination.id) {
+    data.settings.applicationResultsChannelId = destination.id;
+    saveData();
+  }
+  return destination;
+}
+
+function splitApplicationText(value, maxLength = 1700) {
+  const textValue = String(value || "");
+  const chunks = [];
+  for (let index = 0; index < textValue.length; index += maxLength) {
+    chunks.push(textValue.slice(index, index + maxLength));
+  }
+  return chunks.length ? chunks : ["Nenhuma resposta textual registrada."];
+}
+
+async function deliverApplicationToReviewChannel(interaction, session, responses) {
+  const destination = await getApplicationReviewChannel(interaction.guild);
+  session.submittedAt ||= new Date().toISOString();
+  session.reviewPartsSent ||= [];
+
+  if (!session.reviewHeaderMessageId) {
+    const applicationEmbed = embed(
+      "📨 NOVA CANDIDATURA DAWN STORE",
+      "Uma candidatura foi enviada para avaliação da liderança.",
+      isChristmasTheme() ? 0xB93838 : GOLD
+    ).addFields(
+      { name: "Candidato", value: "<@" + session.userId + "> (" + session.username + ")", inline: true },
+      { name: "Protocolo", value: session.applicationId, inline: true },
+      { name: "Modalidade", value: session.mode === "personal" ? "Entrevista pessoal pelo Discord" : "Formulário respondido pelo bot", inline: false },
+      { name: "Ticket de origem", value: "<#" + session.channelId + ">", inline: true },
+      { name: "Enviado em", value: "<t:" + Math.floor(Date.parse(session.submittedAt) / 1000) + ":F>", inline: true }
+    );
+    const header = await destination.send({
+      content: "📥 Candidatura de <@" + session.userId + "> • protocolo **" + session.applicationId + "**",
+      embeds: [applicationEmbed],
+      allowedMentions: { users: [session.userId] }
     });
+    session.reviewHeaderMessageId = header.id;
+    saveData();
+  }
+
+  const transcript = (responses || []).map((response, index) => {
+    const author = response.author || session.username;
+    const stamp = response.createdAt ? " • " + new Date(response.createdAt).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" }) : "";
+    return "[" + (index + 1) + "] " + author + stamp + "\n" + (response.content || "[mensagem sem texto]");
+  }).join("\n\n");
+  const chunks = splitApplicationText(transcript);
+  for (let index = 0; index < chunks.length; index++) {
+    if (session.reviewPartsSent.includes(index)) continue;
+    await destination.send({
+      content: "**Respostas / transcrição — protocolo " + session.applicationId +
+        " — parte " + (index + 1) + "/" + chunks.length + "**\n" + chunks[index],
+      allowedMentions: { parse: [] }
+    });
+    session.reviewPartsSent.push(index);
+    saveData();
   }
 
   data.applications ||= [];
   if (!data.applications.some(item => item.id === session.applicationId)) {
     data.applications.push({
       id: session.applicationId,
-      guildId: interaction.guildId,
-      userId: interaction.user.id,
-      username: interaction.user.username,
-      answers: { ...session.answers },
+      guildId: session.guildId,
+      userId: session.userId,
+      username: session.username,
+      mode: session.mode,
+      answers: { responses: responses || [] },
       createdAt: session.submittedAt
     });
   }
-  delete data.formSessions[interaction.user.id];
+  delete data.formSessions[session.userId];
   saveData();
-  recordAudit(interaction.guild, 'application_submitted', interaction.user.id,
-    `Candidatura de staff enviada para #${destination.name} • protocolo ${session.applicationId}.`,
-    { targetId: interaction.user.id, meta: { applicationId: session.applicationId } }
+
+  recordAudit(interaction.guild, "application_submitted", session.userId,
+    "Candidatura " + session.applicationId + " enviada para #" + destination.name + ".",
+    { targetId: session.userId, meta: { applicationId: session.applicationId, mode: session.mode } }
   );
+  return destination;
+}
+
+async function handleApplicationSubmit(interaction) {
+  const session = data.formSessions?.[interaction.user.id];
+  if (!session || session.guildId !== interaction.guildId || session.channelId !== interaction.channelId ||
+      session.mode !== "bot" || session.status !== "open") {
+    return await interaction.reply({
+      content: "Não encontrei um formulário ativo neste ticket. Abra uma nova candidatura pelo painel.",
+      flags: MessageFlags.Ephemeral
+    });
+  }
+  if (!Array.isArray(session.responses) || session.responses.length === 0) {
+    return await interaction.reply({
+      content: "Antes de enviar, responda às perguntas neste ticket. Você pode organizar as respostas em mensagens numeradas.",
+      flags: MessageFlags.Ephemeral
+    });
+  }
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const destination = await deliverApplicationToReviewChannel(interaction, session, session.responses);
+  await interaction.message.edit({ components: [] }).catch(() => {});
   return await interaction.editReply({
-    content: `✅ Formulário enviado para ${destination}! A liderança poderá analisar sua candidatura.`,
-    components: []
+    content: "✅ Sua candidatura foi enviada para " + destination + ". A liderança vai analisar suas respostas."
   });
 }
 
-async function handleApplicationModalSubmit(interaction) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
-  const stage = Number(interaction.customId.split(':')[2]);
-  const session = data.formSessions?.[interaction.user.id];
-  if (!session || session.guildId !== interaction.guildId || session.stage !== stage ||
-      Date.now() - (Date.parse(session.createdAt) || 0) > 24 * 60 * 60 * 1000) {
-    return await interaction.editReply('⏳ Sua sessão expirou. Abra o painel e comece novamente.');
+async function handleApplicationInterviewSubmit(interaction, candidateId) {
+  const session = data.formSessions?.[candidateId];
+  if (!session || session.guildId !== interaction.guildId || session.channelId !== interaction.channelId ||
+      session.mode !== "personal" || session.status !== "open") {
+    return await interaction.reply({
+      content: "Não encontrei uma entrevista ativa neste ticket.",
+      flags: MessageFlags.Ephemeral
+    });
   }
-
-  const questions = APPLICATION_QUESTIONS[stage - 1];
-  if (!questions) return await interaction.editReply('Etapa de formulário inválida.');
-  for (const question of questions) {
-    session.answers[question.key] = interaction.fields.getTextInputValue(question.key).trim();
-  }
-
-  if (stage < 4) {
-    session.stage = stage + 1;
-    saveData();
-    const nextButton = new ButtonBuilder()
-      .setCustomId(`application:next:${stage + 1}`)
-      .setLabel(`Continuar • etapa ${stage + 1}/4`)
-      .setEmoji('➡️')
-      .setStyle(ButtonStyle.Primary);
-    return await interaction.editReply({
-      content: `✅ Etapa ${stage}/4 salva. Clique abaixo para responder a próxima parte.`,
-      components: [new ActionRowBuilder().addComponents(nextButton)]
+  const member = await interaction.guild.members.fetch(interaction.user.id).catch(() => null);
+  if (!isApplicationLeadership(member)) {
+    return await interaction.reply({
+      content: "Somente o dono e os três supervisores podem registrar o resultado da entrevista.",
+      flags: MessageFlags.Ephemeral
     });
   }
 
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const messages = await interaction.channel.messages.fetch({ limit: 100 });
+  const startTime = Date.parse(session.createdAt) || 0;
+  const transcript = [...messages.values()]
+    .filter(message => !message.author.bot && message.createdTimestamp >= startTime)
+    .sort((a, b) => a.createdTimestamp - b.createdTimestamp)
+    .map(message => {
+      const attachmentText = [...message.attachments.values()]
+        .map(attachment => "[arquivo] " + (attachment.name || attachment.url) + " — " + attachment.url)
+        .join("\n");
+      const content = [message.content, attachmentText].filter(Boolean).join("\n");
+      return {
+        author: message.author.username,
+        createdAt: new Date(message.createdTimestamp).toISOString(),
+        content: content || "[mensagem sem texto ou anexo]"
+      };
+    });
+
+  if (transcript.length === 0) {
+    return await interaction.editReply("Ainda não há conversa registrada neste ticket. Faça a entrevista e tente novamente.");
+  }
+
+  const destination = await deliverApplicationToReviewChannel(interaction, session, transcript);
+  await interaction.message.edit({ components: [] }).catch(() => {});
+  return await interaction.editReply({
+    content: "✅ A entrevista foi registrada em " + destination + ". O histórico foi enviado para análise da liderança."
+  });
+}
+
+async function handleApplicationButton(interaction) {
+  if (!interaction.guild) {
+    return await interaction.reply({
+      content: "Este formulário só pode ser usado dentro do servidor.",
+      flags: MessageFlags.Ephemeral
+    });
+  }
+  const parts = interaction.customId.split(":");
+  const action = parts[1];
+
+  if (["bot", "personal", "start"].includes(action)) {
+    return await openApplicationTicket(interaction, action === "personal" ? "personal" : "bot");
+  }
+  if (action === "submit") {
+    return await handleApplicationSubmit(interaction);
+  }
+  if (action === "finish-interview") {
+    return await handleApplicationInterviewSubmit(interaction, parts[2]);
+  }
+
+  return await interaction.reply({
+    content: "Este painel de formulário é antigo ou expirou. Peça à equipe para publicar o painel atualizado com /ticket-formulario.",
+    flags: MessageFlags.Ephemeral
+  });
+}
+
+async function storeApplicationResponseMessage(message) {
+  const session = Object.values(data.formSessions || {}).find(item =>
+    item.channelId === message.channelId &&
+    item.guildId === message.guildId &&
+    item.mode === "bot" &&
+    item.status === "open"
+  );
+  if (!session || session.userId !== message.author.id) return false;
+
+  const attachmentText = [...message.attachments.values()]
+    .map(attachment => "[arquivo] " + (attachment.name || attachment.url) + " — " + attachment.url)
+    .join("\n");
+  const content = [message.content?.trim(), attachmentText].filter(Boolean).join("\n");
+  if (!content) return true;
+  if (content.length > 1900) {
+    await message.reply("Sua resposta ficou muito grande. Divida em duas mensagens para não cortar nenhuma informação.");
+    return true;
+  }
+  session.responses ||= [];
+  if (session.responses.length >= 40) {
+    await message.reply("Você já enviou muitas mensagens. Clique em **Enviar candidatura para análise** para concluir.");
+    return true;
+  }
+  session.responses.push({
+    content,
+    author: session.username,
+    messageId: message.id,
+    createdAt: message.createdAt.toISOString()
+  });
   saveData();
-  return await deliverApplicationToReviewChannel(interaction, session);
+
+  if (session.responses.length === 1 || session.responses.length % 4 === 0) {
+    await message.channel.send({
+      content: "✅ Resposta recebida. " + session.responses.length +
+        " mensagem(ns) registradas. Continue respondendo e clique em **Enviar candidatura para análise** quando terminar.",
+      allowedMentions: { parse: [] }
+    }).catch(() => {});
+  }
+  return true;
 }
 
 async function handleOrderCloseButton(interaction) {
@@ -2766,6 +2984,13 @@ client.once(Events.ClientReady, async bot => {
 
 // Se o canal de um ticket for apagado, o pedido é cancelado e a unidade volta ao estoque.
 client.on(Events.ChannelDelete, channel => {
+  const removedSessions = Object.entries(data.formSessions || {})
+    .filter(([, session]) => session.channelId === channel.id);
+  if (removedSessions.length) {
+    for (const [userId] of removedSessions) delete data.formSessions[userId];
+    saveData();
+  }
+
   const order = Object.values(data.orders).find(o =>
     o.channelId === channel.id &&
     o.status === 'open'
@@ -2805,7 +3030,6 @@ client.on(Events.InteractionCreate, async interaction => {
   try {
 
     if (interaction.isButton() && interaction.customId.startsWith('application:')) return await handleApplicationButton(interaction);
-    if (interaction.isModalSubmit() && interaction.customId.startsWith('application:modal:')) return await handleApplicationModalSubmit(interaction);
     if (interaction.isButton() && interaction.customId.startsWith('order:close:')) return await handleOrderCloseButton(interaction);
     if (interaction.isButton() && interaction.customId.startsWith('order:delete:')) return await handleOrderDeleteDecision(interaction);
 
@@ -3085,10 +3309,40 @@ client.on(Events.InteractionCreate, async interaction => {
           !panelChannel.permissionsFor(botMember)?.has(PermissionFlagsBits.EmbedLinks)) {
         return await interaction.reply({ content: 'Não tenho permissão para publicar no canal ❄️・fazer-formulário. Libere Ver Canal, Enviar Mensagens e Inserir Links para o bot.', flags: MessageFlags.Ephemeral });
       }
-      const panelEmbed = embed('❄️ DAWN STORE | RECRUTAMENTO', 'Quer fazer parte da equipe?\n\n📝 São **20 perguntas**, divididas em 4 etapas.\n🔒 As candidaturas serão enviadas para um canal privado, acessível somente à liderança e ao bot.\n\nClique abaixo para começar sua candidatura.', isChristmasTheme() ? 0xB93838 : GOLD);
-      const startButton = new ButtonBuilder().setCustomId('application:start').setLabel('Começar formulário').setEmoji('📝').setStyle(ButtonStyle.Success);
-      await panelChannel.send({ embeds: [panelEmbed], components: [new ActionRowBuilder().addComponents(startButton)] });
-      return await interaction.reply({ content: `✅ Painel publicado em ${panelChannel}. As candidaturas serão encaminhadas para ${destination}, com acesso protegido para a liderança.`, flags: MessageFlags.Ephemeral });
+      const panelEmbed = embed(
+        '❄️ DAWN STORE | RECRUTAMENTO',
+        'Quer fazer parte da equipe? Escolha como deseja participar.\n\n' +
+        '🤖 **Formulário pelo bot:** abre um ticket privado com as 20 perguntas; você responde no próprio canal e envia tudo para análise.\n\n' +
+        '🎙️ **Entrevista pelo Discord:** abre um ticket privado e chama Supervisor Dawn, Supervisor Head e Supervisor Admin para conversar com você.\n\n' +
+        '🔒 As candidaturas são encaminhadas para o canal privado da liderança.',
+        isChristmasTheme() ? 0xB93838 : GOLD
+      );
+      const panelRow = new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('application:bot')
+          .setLabel('Fazer formulário pelo bot')
+          .setEmoji('🤖')
+          .setStyle(ButtonStyle.Success),
+        new ButtonBuilder()
+          .setCustomId('application:personal')
+          .setLabel('Fazer entrevista pelo Discord')
+          .setEmoji('🎙️')
+          .setStyle(ButtonStyle.Primary)
+      );
+      const recentPanels = await panelChannel.messages.fetch({ limit: 50 }).catch(() => null);
+      const oldPanelMessage = recentPanels?.find(message =>
+        message.author.id === client.user.id &&
+        message.embeds.some(item => item.title === '❄️ DAWN STORE | RECRUTAMENTO')
+      );
+      if (oldPanelMessage) {
+        await oldPanelMessage.edit({ embeds: [panelEmbed], components: [panelRow] });
+      } else {
+        await panelChannel.send({ embeds: [panelEmbed], components: [panelRow] });
+      }
+      return await interaction.reply({
+        content: `✅ Painel de recrutamento atualizado em ${panelChannel}. O envio automático vai para ${destination}, com acesso protegido à liderança.`,
+        flags: MessageFlags.Ephemeral
+      });
     }
 
     if (command === 'publicar-regras') {
@@ -3716,7 +3970,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     if (command === 'status-loja') {
       const waiting = queueOrders().length;
-      const offHours = isQueueHours();
+      const offHours = !isQueueHours();
       return await interaction.reply({
         embeds: [embed(
           '🌅 DAWN STORE | STATUS',
@@ -3863,6 +4117,7 @@ client.on(Events.InteractionCreate, async interaction => {
 client.on(Events.MessageCreate, async message => {
   try {
     if (!message.guild || message.author.bot) return;
+    if (await storeApplicationResponseMessage(message)) return;
     const order = Object.values(data.orders).find(item => item.channelId === message.channelId && item.status === 'open' && item.type === 'trade');
     if (!order || order.firstResponseAt) return;
     const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
