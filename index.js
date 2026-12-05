@@ -36,7 +36,8 @@ const {
 const {
   createSupportTicket, getOpenSupportTicketByUser, getSupportTicketByChannel,
   assignSupportTicket, escalateSupportTicket, resolveSupportTicket,
-  reopenSupportTicket, addSupportNote, setSupportPriority,
+  reopenSupportTicket, addSupportNote, addSupportTag, setSupportPriority,
+  requestSupportGeneral, listSupportGeneralRequests, decideSupportGeneralRequest,
   listOpenSupportTickets, summarizeSupportTickets
 } = require('./support-center');
 
@@ -1434,6 +1435,13 @@ async function changeStaffTrack(actor, target, track) {
   const destinations = { recruit: 'recruit', moderator: 'moderators', support_doubts: 'support', support_general: 'supportGeneral' };
   const destinationKey = destinations[track] || null;
   const destinationRole = destinationKey ? findRole(target.guild, destinationKey) : null;
+  if (track === 'support_general') {
+    const supportRole = findRole(target.guild, 'support');
+    const pendingRequest = listSupportGeneralRequests(data).find(item => item.userId === target.id);
+    if (!supportRole || !target.roles.cache.has(supportRole.id) || !pendingRequest) {
+      return { ok: false, message: 'ℹ️ Para entrar no Suporte Geral, a pessoa precisa estar no Suporte de Dúvidas e ter enviado /suporte-pedir-geral voluntariamente.' };
+    }
+  }
   if (destinationKey && !destinationRole) return { ok: false, message: '❌ Não encontrei o cargo de destino. Confira o nome exato dos cargos.' };
   const keys = [...new Set([...STAFF_ORDER, 'support', 'supportGeneral'])];
   const allRoles = keys.map(key => findRole(target.guild, key)).filter(Boolean);
@@ -1447,6 +1455,10 @@ async function changeStaffTrack(actor, target, track) {
     if (destinationRole && !target.roles.cache.has(destinationRole.id)) await target.roles.add(destinationRole, 'DAWN STORE: trilha definida por ' + actor.user.tag);
   } catch (error) {
     return { ok: false, message: '❌ Não consegui alterar os cargos: ' + String(error.message || error).slice(0, 180) };
+  }
+  if (track === 'support_general') {
+    decideSupportGeneralRequest(data, target.id, actor.id, true, 'Aprovado pela liderança.');
+    saveData();
   }
   const newName = destinationRole?.name || 'Sem cargo da trilha';
   recordAudit(target.guild, 'staff_track_changed', actor.id, target.user.tag + ': ' + (previous.join(', ') || 'sem cargo') + ' → ' + newName + '.', { targetId: target.id, meta: { track } });
@@ -3503,6 +3515,25 @@ const commands = [
     .setName('suporte-status')
     .setDescription('Mostra indicadores gerais do suporte'),
   new SlashCommandBuilder()
+    .setName('suporte-pedir-geral')
+    .setDescription('Solicita voluntariamente entrar no Suporte Geral')
+    .addStringOption(o => o.setName('motivo').setDescription('Por que deseja assumir a coordenação?').setMaxLength(500).setRequired(true)),
+  new SlashCommandBuilder()
+    .setName('suporte-solicitacoes')
+    .setDescription('Lista pedidos voluntários de entrada no Suporte Geral'),
+  new SlashCommandBuilder()
+    .setName('suporte-recusar-geral')
+    .setDescription('Recusa uma solicitação voluntária para Suporte Geral')
+    .addUserOption(o => o.setName('membro').setDescription('Membro que solicitou a mudança').setRequired(true))
+    .addStringOption(o => o.setName('motivo').setDescription('Motivo da decisão').setMaxLength(500).setRequired(false)),
+  new SlashCommandBuilder()
+    .setName('suporte-etiqueta')
+    .setDescription('Adiciona uma etiqueta ao ticket atual')
+    .addStringOption(o => o.setName('etiqueta').setDescription('Etiqueta curta, por exemplo pix, entrega ou estoque').setMaxLength(24).setRequired(true)),
+  new SlashCommandBuilder()
+    .setName('suporte-historico')
+    .setDescription('Consulta o histórico de ações do ticket atual'),
+  new SlashCommandBuilder()
     .setName("fidelidade")
     .setDescription("Consulta seu total acumulado, nível e desconto do Clube DAWN"),
 
@@ -4743,7 +4774,63 @@ client.on(Events.InteractionCreate, async interaction => {
       return await interaction.reply({ content: '✅ Painel de dúvidas publicado/atualizado em ' + channel + '.', flags: MessageFlags.Ephemeral });
     }
 
-    const supportCommands = ['suporte-assumir', 'suporte-escalar', 'suporte-resolver', 'suporte-reabrir', 'suporte-nota', 'suporte-prioridade', 'suporte-fila', 'suporte-status'];
+    if (command === 'suporte-pedir-geral') {
+      const doubtsRole = findRole(guild, 'support');
+      const generalRole = findRole(guild, 'supportGeneral');
+      if (!member || !doubtsRole || !member.roles.cache.has(doubtsRole.id) || (generalRole && member.roles.cache.has(generalRole.id))) {
+        return await interaction.reply({ content: '⛔ Este pedido voluntário está disponível somente para membros do Suporte de Dúvidas.', flags: MessageFlags.Ephemeral });
+      }
+      let request;
+      try {
+        request = requestSupportGeneral(data, member.id, interaction.options.getString('motivo', true));
+      } catch (error) {
+        return await interaction.reply({ content: 'ℹ️ ' + error.message, flags: MessageFlags.Ephemeral });
+      }
+      saveData();
+      recordAudit(guild, 'support_general_requested', member.id, 'Solicitação voluntária para Suporte Geral enviada.', { targetId: member.id, meta: { requestId: request.id } });
+      const destination = staffLogChannel(guild);
+      if (destination?.isTextBased()) {
+        await destination.send({
+          content: generalRole ? '<@&' + generalRole.id + '>' : '',
+          embeds: [embed('📨 SOLICITAÇÃO VOLUNTÁRIA | SUPORTE GERAL',
+            'Membro: <@' + member.id + '>\nProtocolo: **' + request.id + '**\nMotivo: ' + request.reason +
+            '\n\nA mudança de cargo não é automática. A liderança deve avaliar e usar /staff-trilha somente se a pessoa continuar interessada.',
+            0xD5A52B)],
+          allowedMentions: { roles: generalRole ? [generalRole.id] : [], users: [] }
+        }).catch(error => console.error('Falha ao notificar solicitação de Suporte Geral:', error.message));
+      }
+      return await interaction.reply({ content: '✅ Solicitação registrada. Você continua no Suporte de Dúvidas até a liderança avaliar. A mudança é voluntária e não acontece automaticamente.', flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'suporte-solicitacoes') {
+      if (!member || !isSupportGeneral(member)) return await interaction.reply({ content: '⛔ Somente Suporte Geral e liderança podem consultar solicitações.', flags: MessageFlags.Ephemeral });
+      const requests = listSupportGeneralRequests(data, 'pending').slice(0, 15);
+      const lines = requests.map((item, index) =>
+        (index + 1) + '. <@' + item.userId + '> • **' + item.id + '**\n' +
+        (item.reason || 'Sem justificativa') + ' • <t:' + Math.floor(Date.parse(item.createdAt) / 1000) + ':R>');
+      return await interaction.reply({
+        embeds: [embed('📨 SOLICITAÇÕES PARA SUPORTE GERAL', lines.length ? lines.join('\n\n') : 'Não há solicitações pendentes.')],
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] }
+      });
+    }
+
+    if (command === 'suporte-recusar-geral') {
+      if (!member || !isSupportGeneral(member)) return await interaction.reply({ content: '⛔ Somente Suporte Geral e liderança podem decidir solicitações.', flags: MessageFlags.Ephemeral });
+      const target = await guild.members.fetch(interaction.options.getUser('membro', true).id).catch(() => null);
+      if (!target) return await interaction.reply({ content: 'Membro não encontrado.', flags: MessageFlags.Ephemeral });
+      const reason = interaction.options.getString('motivo') || 'Solicitação não aprovada neste momento.';
+      try {
+        decideSupportGeneralRequest(data, target.id, member.id, false, reason);
+      } catch (error) {
+        return await interaction.reply({ content: 'ℹ️ ' + error.message, flags: MessageFlags.Ephemeral });
+      }
+      saveData();
+      recordAudit(guild, 'support_general_request_declined', member.id, 'Solicitação de Suporte Geral recusada para ' + target.user.tag + '.', { targetId: target.id });
+      return await interaction.reply({ content: 'Solicitação de <@' + target.id + '> recusada. O membro permanece no cargo atual.', flags: MessageFlags.Ephemeral, allowedMentions: { users: [target.id] } });
+    }
+
+    const supportCommands = ['suporte-assumir', 'suporte-escalar', 'suporte-resolver', 'suporte-reabrir', 'suporte-nota', 'suporte-prioridade', 'suporte-fila', 'suporte-status', 'suporte-etiqueta', 'suporte-historico'];
     if (supportCommands.includes(command)) {
       const ticket = await getSupportTicketFromCurrentChannel(interaction);
       if (!ticket || ticket.guildId !== guild.id) {
