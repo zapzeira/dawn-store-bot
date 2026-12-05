@@ -1287,7 +1287,10 @@ function buildSupportTicketEmbed(ticket) {
     '**Status:** ' + statusLabel + '\n' +
     '**Responsável:** ' + (ticket.assignedTo ? '<@' + ticket.assignedTo + '> (' + (ticket.assignedRole || 'Suporte') + ')' : 'Aguardando alguém assumir') +
     (ticket.robloxUsername ? '\n**Roblox:** ' + ticket.robloxUsername : '') +
-    '\n\n**Descrição enviada pelo cliente**\n' + ticket.description
+    '\n\n**Descrição enviada pelo cliente**\n' + ticket.description +
+    '\n\n🔐 **Segurança:** ' + (isTicketEvidenceEnabled()
+      ? 'as mensagens deste atendimento são registradas em arquivo criptografado para auditoria. Não envie senhas, códigos de verificação ou dados bancários.'
+      : 'o arquivo criptografado de auditoria ainda não está ativado neste bot. Não envie senhas, códigos de verificação ou dados bancários.')
   , ticket.status === 'resolved' ? 0x2D9D78 : 0xB93838);
 }
 
