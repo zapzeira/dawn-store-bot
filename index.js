@@ -4999,7 +4999,8 @@ client.on(Events.InteractionCreate, async interaction => {
       await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const code = normalizeCouponCode(interaction.options.getString('codigo', true));
       const order = Object.values(data.orders).find(item =>
-        item.guildId === guild.id && item.channelId === interaction.channelId && item.status === 'open'
+        item.guildId === guild.id && item.type === 'trade' &&
+        item.channelId === interaction.channelId && item.status === 'open'
       );
       if (!order || order.userId !== interaction.user.id) return await interaction.editReply({ content: 'Abra seu ticket de compra e aplique o cupom nele. Só o dono do pedido pode usar este comando.' });
       if (order.pixIssuedAt || order.pixPaidAt) return await interaction.editReply({ content: 'O cupom precisa ser aplicado antes da emissão da cobrança Pix.' });
