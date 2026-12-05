@@ -41,42 +41,67 @@ const ROBLOX_ACCOUNT_USERNAMES = {
 };
 const STORE_PRICES = {
   Dragon: 150,
+  Kitsune: 70,
+  Magnet: 50,
   Venom: 40,
   Control: 35,
   Tiger: 32,
   Gas: 30,
-  'T-Rex': 15,
-  Lightning: 14,
-  Spirit: 10,
-  Buddha: 10,
-  Portal: 10,
-  Gravity: 9,
-  Mammoth: 9,
-  Pain: 9,
-  Shadow: 7,
-  Blizzard: 6,
-  Phoenix: 4,
-  Sound: 4,
-  Creation: 4,
-  Love: 3,
-  Spider: 3,
-  Magma: 3,
-  Quake: 3,
-  Diamond: 2,
-  Ghost: 2,
+  'T-Rex': 18,
+  Spirit: 18,
+  Yeti: 18,
+  Dough: 18,
+  Shadow: 18,
+  Gravity: 18,
+  Mammoth: 18,
+  Buddha: 13,
+  Portal: 18,
+  Lightning: 22,
+  Pain: 22,
+  Blizzard: 9.30,
+  Phoenix: 6.20,
+  Sound: 6.20,
+  Creation: 6.20,
+  Love: 4.65,
+  Spider: 4.65,
+  Magma: 4.65,
+  Quake: 4.65,
+  Diamond: 3.10,
+  Ghost: 3.10,
+  Rubber: 3.10,
+  Ice: 3.10,
+  Sand: 3.10,
+  Dark: 3.10,
+  Eagle: 3.10,
   Light: 2,
-  Rubber: 2,
-  Ice: 2,
-  Sand: 2,
-  Dark: 2,
-  Flame: 1,
-  Spike: 1,
-  Smoke: 1,
-  Bomb: 1,
-  Spring: 1,
-  Blade: 1,
-  Spin: 1,
-  Rocket: 1
+  Flame: 1.55,
+  Spike: 1.55,
+  Smoke: 1.55,
+  Bomb: 1.55,
+  Spring: 1.55,
+  Blade: 1.55,
+  Spin: 1.55,
+  Rocket: 1.55
+};
+const STORE_BUNDLES = {
+  lightning_pain: {
+    name: 'Combo Relâmpago + Dor',
+    fruits: ['Lightning', 'Pain'],
+    price: 35,
+    description: 'PvP • Relâmpago + Dor'
+  },
+  buddha_portal: {
+    name: 'Combo Farm + Locomoção',
+    fruits: ['Buddha', 'Portal'],
+    price: 24.99,
+    description: 'Farm • Buddha + Portal'
+  },
+  pvp_complete: {
+    name: 'Combo PvP Completo',
+    fruits: ['Tiger', 'Lightning', 'Dark'],
+    price: 50,
+    description: 'Tiger + Relâmpago + Dark'
+  }
 };
 const MAX_FRUIT_PRICE = 1000;
 const GIVEAWAY_CHECK_INTERVAL_MS = 30_000;
@@ -378,11 +403,17 @@ function totalUnits(account, fruit) {
   );
 }
 
+function orderStockItems(order) {
+  if (Array.isArray(order.items) && order.items.length) return order.items;
+  return [{ fruit: order.fruit, account: order.account }];
+}
+
 function reservedUnits(account, fruit) {
-  return Object.values(data.orders).filter(o =>
-    o.status === 'open' &&
-    o.account === account &&
-    o.fruit === fruit
+  return Object.values(data.orders).filter(order =>
+    order.status === 'open' &&
+    orderStockItems(order).some(item =>
+      item.account === account && item.fruit === fruit
+    )
   ).length;
 }
 
@@ -403,6 +434,82 @@ function chooseAccount(fruit) {
 
 function robloxUsernameForAccount(account) {
   return ROBLOX_ACCOUNT_USERNAMES[account] || 'Não configurado';
+}
+
+function stockTotalAcrossAccounts(fruit) {
+  return ACCOUNT_PRIORITY.reduce((sum, account) => sum + totalUnits(account, fruit), 0);
+}
+
+async function announceNewStock(guild, fruit) {
+  const quantity = stockTotalAcrossAccounts(fruit);
+  const price = fruitPrice(fruit);
+  const message = embed(
+    '🍈 NOVA FRUTA DISPONÍVEL!',
+    `A **${fruit}** acabou de entrar ou voltar ao estoque da DAWN STORE!\n\n💰 Preço: **${price ? money(price) : 'Em atualização'}**\n📦 Quantidade disponível: **${quantity}**\n\nAcesse o catálogo para fazer seu pedido.`
+  );
+
+  let channel = null;
+  const savedChannelId = data.settings?.newStockChannelId;
+  if (savedChannelId) {
+    channel = guild.channels.cache.get(savedChannelId)
+      || await guild.channels.fetch(savedChannelId).catch(() => null);
+  }
+  if (!channel) {
+    channel = guild.channels.cache.find(candidate =>
+      candidate.isTextBased() && norm(candidate.name) === 'estoque novo'
+    ) || null;
+  }
+  if (channel?.isTextBased()) {
+    await channel.send({ embeds: [message], allowedMentions: { parse: [] } }).catch(console.error);
+  }
+
+  const watchers = Array.isArray(data.watchers?.[fruit])
+    ? [...new Set(data.watchers[fruit])]
+    : [];
+  if (watchers.length) {
+    const failed = [];
+    for (const userId of watchers) {
+      try {
+        const user = await client.users.fetch(userId);
+        await user.send(
+          `🎉 Boa notícia! **${fruit}** voltou ao estoque da DAWN STORE.\nPreço: **${price ? money(price) : 'Em atualização'}**. Já pode abrir seu pedido no servidor!`
+        );
+      } catch {
+        failed.push(userId);
+      }
+    }
+    data.watchers[fruit] = failed;
+    saveData();
+  }
+}
+
+async function handleStockWatchButton(interaction) {
+  const fruit = interaction.customId.slice('stock:watch:'.length);
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
+  if (!fruitInfo(fruit)) {
+    return await interaction.editReply({ content: 'Fruta inválida.' });
+  }
+  if (availableAcrossAccounts(fruit) > 0) {
+    return await interaction.editReply({
+      content: `✅ **${fruit}** já está disponível! Abra o catálogo e faça seu pedido.`
+    });
+  }
+
+  data.watchers[fruit] = Array.isArray(data.watchers[fruit])
+    ? data.watchers[fruit]
+    : [];
+  if (data.watchers[fruit].includes(interaction.user.id)) {
+    return await interaction.editReply({
+      content: `🔔 Você já está na lista de aviso da **${fruit}**. Vou te chamar por mensagem quando voltar ao estoque.`
+    });
+  }
+
+  data.watchers[fruit].push(interaction.user.id);
+  saveData();
+  return await interaction.editReply({
+    content: `🔔 Pronto! Vou te mandar uma mensagem quando **${fruit}** voltar ao estoque.`
+  });
 }
 
 function queueOrders() {
@@ -446,16 +553,24 @@ function buildOrderEmbed(order) {
     : order.assignedTo
       ? `🙋 Pedido assumido por <@${order.assignedTo}>.`
       : 'Aguardando atualização da fila.';
-  const price = fruitPrice(order.fruit);
+  const stockItems = orderStockItems(order);
+  const price = Number(order.price) > 0 ? Number(order.price) : fruitPrice(order.fruit);
+  const fruitDisplay = stockItems.length > 1
+    ? `${order.fruit}\n${stockItems.map(item => `• ${item.fruit}`).join('\n')}`
+    : order.fruit;
+  const accountDisplay = stockItems
+    .map(item => `${item.fruit}: ${item.robloxUsername || robloxUsernameForAccount(item.account)}`)
+    .join('\n')
+    .slice(0, 1024);
   const result = embed(
     `${isChristmasTheme() ? '🎄' : '🌅'} DAWN STORE | PEDIDO ABERTO`,
     `Olá <@${order.userId}>! Seu pedido foi criado. A equipe vai combinar a troca dentro do jogo por este canal.\n\n${hoursMessage}\n${queueMessage}`
   );
   result.addFields(
     { name: '🧾 Número do pedido', value: order.id, inline: true },
-    { name: '🍈 Fruta escolhida', value: order.fruit, inline: true },
-    { name: '🎮 Conta Roblox da entrega', value: order.robloxUsername || robloxUsernameForAccount(order.account), inline: true },
-    { name: '🏷️ Raridade', value: `${fruitInfo(order.fruit)?.emoji || '🍈'} ${order.rarity || '—'}`, inline: true },
+    { name: stockItems.length > 1 ? '🎁 Combo escolhido' : '🍈 Fruta escolhida', value: fruitDisplay, inline: true },
+    { name: '🎮 Conta(s) Roblox da entrega', value: accountDisplay || order.robloxUsername || robloxUsernameForAccount(order.account), inline: true },
+    { name: '🏷️ Categoria', value: order.rarity || (stockItems.length > 1 ? 'Bundle' : '—'), inline: true },
     { name: '💰 Preço', value: price ? money(price) : 'Em atualização', inline: true },
     { name: '⏱️ Tempo de espera', value: order.firstResponseAt
       ? `✅ Atendido após **${formatWaitDuration(order.createdAt, order.firstResponseAt)}**`
@@ -464,7 +579,7 @@ function buildOrderEmbed(order) {
     { name: '💳 Pagamento Pix', value: order.pixPaidAt ? '✅ Conferido pela equipe' : order.pixIssuedAt ? '⏳ Aguardando pagamento e comprovante' : '⏳ Ainda não gerado', inline: true },
     { name: '🔒 Privacidade', value: 'Somente você e a equipe autorizada podem ver este canal.' }
   );
-  const image = getFruitImage(order.fruit);
+  const image = getFruitImage(stockItems.length === 1 ? stockItems[0].fruit : order.fruit);
   if (image) result.setThumbnail(image);
   return result;
 }
@@ -1204,17 +1319,39 @@ async function openOrder(interaction, info) {
       });
     }
 
-    const account = chooseAccount(info.fruit);
+    const requestedFruits = Array.isArray(info.items) ? info.items : [info.fruit];
+    const allocations = requestedFruits.map(fruit => {
+      const account = chooseAccount(fruit);
+      return {
+        fruit,
+        account,
+        robloxUsername: account ? robloxUsernameForAccount(account) : null
+      };
+    });
+    const missingFruits = allocations.filter(item => !item.account).map(item => item.fruit);
 
-    if (!account) {
+    if (missingFruits.length) {
+      const notifyButtons = missingFruits.slice(0, 5).map(fruit =>
+        new ButtonBuilder()
+          .setCustomId(`stock:watch:${fruit}`)
+          .setLabel(`Avisar: ${fruit}`)
+          .setEmoji('🔔')
+          .setStyle(ButtonStyle.Secondary)
+      );
+      const components = notifyButtons.length
+        ? [new ActionRowBuilder().addComponents(notifyButtons)]
+        : [];
       return await interaction.editReply({
-        content: `😕 **${info.fruit}** não consta como disponível no estoque. Nenhum ticket foi criado.`
+        content: `😕 Ainda não temos **${missingFruits.join(', ')}** no estoque. Nenhum pedido foi criado. Clique abaixo para receber um aviso quando voltar.`,
+        components
       });
     }
 
+    const account = allocations[0].account;
+    const savedPrice = Number(info.price) > 0 ? Number(info.price) : fruitPrice(info.fruit);
     orderId = makeOrderId();
 
-    // Reserva a unidade antes de qualquer await.
+    // Reserva todas as unidades do combo antes de qualquer await.
     data.orders[orderId] = {
       id: orderId,
       type: 'trade',
@@ -1224,10 +1361,11 @@ async function openOrder(interaction, info) {
       userId: user.id,
       username: user.username,
       fruit: info.fruit,
-      rarity: info.rarity,
+      items: allocations,
+      rarity: info.rarity || (allocations.length > 1 ? 'Combo' : '—'),
       account,
-      robloxUsername: robloxUsernameForAccount(account),
-      price: fruitPrice(info.fruit),
+      robloxUsername: [...new Set(allocations.map(item => item.robloxUsername))].join(', '),
+      price: savedPrice,
       status: 'open',
       assignedTo: null,
       friendConfirmedAt: null,
@@ -1339,11 +1477,11 @@ async function openOrder(interaction, info) {
           '🛒 NOVO PEDIDO',
           `Pedido **${orderId}** de **${info.fruit}** criado por <@${user.id}>.\n` +
           `Canal: ${channel}\n` +
-          `Origem interna reservada: **${account}**.`
+          `Frutas/contas reservadas: ${allocations.map(item => `${item.fruit} → ${item.account} (${item.robloxUsername})`).join('; ')}.`
         )
       );
-      recordAudit(guild, 'order_created', user.id, `Pedido ${orderId}: ${info.fruit}; estoque reservado em ${account}.`, {
-        orderId, targetId: user.id, meta: { fruit: info.fruit, account, price: order.price || null }
+      recordAudit(guild, 'order_created', user.id, `Pedido ${orderId}: ${info.fruit}; estoque reservado.`, {
+        orderId, targetId: user.id, meta: { fruit: info.fruit, items: allocations, account, price: order.price || null }
       });
 
       return await interaction.editReply({
@@ -1417,14 +1555,20 @@ function buildStorePanel() {
   const menu = new StringSelectMenuBuilder()
     .setCustomId('store:rarity')
     .setPlaceholder(christmas ? '🎁 Escolha sua raridade' : '🍈 Selecione a raridade')
-    .addOptions(
-      Object.entries(FRUITS).map(([key, group]) => ({
+    .addOptions([
+      ...Object.entries(FRUITS).map(([key, group]) => ({
         label: group.label,
         value: key,
         emoji: group.emoji,
         description: `${group.fruits.length} frutas no catálogo`
-      }))
-    );
+      })),
+      {
+        label: 'Combos / Bundles',
+        value: 'bundles',
+        emoji: '🎁',
+        description: 'Combos com desconto para jogar e farmar'
+      }
+    ]);
 
   return {
     embeds: [panel],
@@ -1460,6 +1604,16 @@ const commands = [
   new SlashCommandBuilder()
     .setName('estoque')
     .setDescription('Consulta o estoque'),
+
+  new SlashCommandBuilder()
+    .setName('configurar-estoque-novo')
+    .setDescription('Define o canal que anuncia frutas novas e reposições')
+    .addChannelOption(o =>
+      o.setName('canal')
+        .setDescription('Canal de novidades de estoque')
+        .addChannelTypes(ChannelType.GuildText)
+        .setRequired(true)
+    ),
 
   new SlashCommandBuilder()
     .setName('estoque-adicionar')
@@ -1927,21 +2081,25 @@ async function handleOrderButton(interaction) {
         return await interaction.editReply({ content: '⛔ O pagamento Pix ainda não foi conferido pela equipe.' });
       }
 
-      const amount = totalUnits(order.account, order.fruit);
+      const orderItems = orderStockItems(order);
+      const missingStock = orderItems.filter(item => totalUnits(item.account, item.fruit) < 1);
 
-      if (amount < 1) {
+      if (missingStock.length) {
         return await interaction.editReply({
-          content: 'O registro de estoque não tem mais essa unidade. Confira o estoque antes de confirmar.'
+          content: `O estoque não tem mais: ${missingStock.map(item => item.fruit).join(', ')}. Confira o inventário antes de confirmar.`
         });
       }
 
       // Tudo que muda o estado acontece antes do primeiro await.
-      const remaining = amount - 1;
-
-      if (remaining > 0) {
-        data.inventories[order.account][order.fruit] = remaining;
-      } else {
-        delete data.inventories[order.account][order.fruit];
+      for (const item of orderItems) {
+        const amount = totalUnits(item.account, item.fruit);
+        const remaining = amount - 1;
+        data.inventories[item.account] ||= {};
+        if (remaining > 0) {
+          data.inventories[item.account][item.fruit] = remaining;
+        } else {
+          delete data.inventories[item.account][item.fruit];
+        }
       }
 
       order.status = 'completed';
@@ -1950,7 +2108,7 @@ async function handleOrderButton(interaction) {
 
       saveData();
       recordAudit(interaction.guild, 'order_completed', interaction.user.id, `Pedido ${orderId} de ${order.fruit} concluído.`, {
-        orderId, targetId: order.userId, meta: { fruit: order.fruit, amount: order.price || null, assignedTo: order.assignedTo || interaction.user.id, confirmedBy: interaction.user.id }
+        orderId, targetId: order.userId, meta: { fruit: order.fruit, items: orderItems, amount: order.price || null, assignedTo: order.assignedTo || interaction.user.id, confirmedBy: interaction.user.id }
       });
       await refreshQueueDisplays(interaction.guild);
 
@@ -1994,7 +2152,7 @@ async function handleOrderButton(interaction) {
         embed(
           '✅ TROCA CONFIRMADA',
           `Pedido **${orderId}** de **${order.fruit}** concluído por <@${interaction.user.id}>.\n` +
-          `Unidade baixada do estoque interno **${order.account}**.`
+          `Itens baixados: ${orderItems.map(item => `${item.fruit} em ${item.account}`).join('; ')}.`
         )
       );
 
@@ -2129,6 +2287,11 @@ client.on(Events.ChannelDelete, channel => {
 client.on(Events.InteractionCreate, async interaction => {
   try {
 
+    // AVISO DE REPOSIÇÃO DE FRUTA
+    if (interaction.isButton() && interaction.customId.startsWith('stock:watch:')) {
+      return await handleStockWatchButton(interaction);
+    }
+
     // AÇÕES PÚBLICAS DE COMUNIDADE E AVALIAÇÃO
     if (interaction.isButton() && interaction.customId.startsWith('giveaway:join:')) {
       return await handleGiveawayJoin(interaction);
@@ -2223,6 +2386,24 @@ client.on(Events.InteractionCreate, async interaction => {
       interaction.isStringSelectMenu() &&
       interaction.customId === 'store:rarity'
     ) {
+      if (interaction.values[0] === 'bundles') {
+        const bundleMenu = new StringSelectMenuBuilder()
+          .setCustomId('store:bundle')
+          .setPlaceholder('🎁 Escolha um combo')
+          .addOptions(
+            Object.entries(STORE_BUNDLES).map(([key, bundle]) => ({
+              label: bundle.name,
+              value: key,
+              description: `${money(bundle.price)} • ${bundle.description}`.slice(0, 100)
+            }))
+          );
+        return await interaction.reply({
+          embeds: [embed('🎁 DAWN STORE | COMBOS', 'Escolha um pacote. O bot confere e reserva cada fruta antes de abrir o ticket.')],
+          components: [new ActionRowBuilder().addComponents(bundleMenu)],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
       const group = FRUITS[interaction.values[0]];
 
       if (!group) {
@@ -2239,13 +2420,15 @@ client.on(Events.InteractionCreate, async interaction => {
           group.fruits.map(fruit => {
             const available = availableAcrossAccounts(fruit);
             const price = fruitPrice(fruit);
-            const description = `${price ? money(price) : 'Preço em atualização'} • ${available} disponível(is)`;
+            const availabilityText = available > 0
+              ? `${available} disponível(is)`
+              : 'Sem estoque • clique para receber aviso';
+            const description = `${price ? money(price) : 'Preço em atualização'} • ${availabilityText}`;
             return {
               label: fruit,
               value: fruit,
               description: description.slice(0, 100),
-              default: false,
-              disabled: available < 1
+              default: false
             };
           })
         );
@@ -2261,6 +2444,20 @@ client.on(Events.InteractionCreate, async interaction => {
           new ActionRowBuilder().addComponents(menu)
         ],
         flags: MessageFlags.Ephemeral
+      });
+    }
+
+    // ESCOLHA DE UM COMBO
+    if (interaction.isStringSelectMenu() && interaction.customId === 'store:bundle') {
+      const bundle = STORE_BUNDLES[interaction.values[0]];
+      if (!bundle) {
+        return await interaction.reply({ content: 'Combo inválido.', flags: MessageFlags.Ephemeral });
+      }
+      return await openOrder(interaction, {
+        fruit: bundle.name,
+        items: bundle.fruits,
+        price: bundle.price,
+        rarity: 'Bundle'
       });
     }
 
@@ -2490,6 +2687,24 @@ client.on(Events.InteractionCreate, async interaction => {
       });
     }
 
+    // CONFIGURAR CANAL DE NOVIDADES DE ESTOQUE
+    if (command === 'configurar-estoque-novo') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({
+          content: '⛔ Apenas supervisores autorizados podem configurar o canal de estoque novo.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      const channel = interaction.options.getChannel('canal', true);
+      data.settings.newStockChannelId = channel.id;
+      saveData();
+      recordAudit(guild, 'new_stock_channel_set', interaction.user.id, `Canal de novidades de estoque definido: #${channel.name}.`);
+      return await interaction.reply({
+        content: `✅ Canal de novidades configurado: ${channel}. O bot anunciará frutas que entrarem ou voltarem ao estoque.`,
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
     // ESTOQUE
 
     if (command === 'estoque') {
@@ -2568,6 +2783,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
       data.inventories[account] ||= {};
 
+      const stockBefore = stockTotalAcrossAccounts(info.fruit);
       const current = totalUnits(account, info.fruit);
 
       if (command === 'estoque-adicionar') {
@@ -2595,6 +2811,10 @@ client.on(Events.InteractionCreate, async interaction => {
       recordAudit(guild, 'stock_changed', interaction.user.id, `${command === 'estoque-adicionar' ? 'Adicionado' : 'Removido'} ${quantity} unidade(s) de ${info.fruit} em ${account}.`, {
         meta: { fruit: info.fruit, account, quantity, operation: command }
       });
+
+      if (command === 'estoque-adicionar' && stockBefore === 0 && stockTotalAcrossAccounts(info.fruit) > 0) {
+        await announceNewStock(guild, info.fruit);
+      }
 
       await log(
         guild,
