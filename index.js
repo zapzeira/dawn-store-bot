@@ -3092,30 +3092,73 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (command === 'publicar-regras') {
-      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Somente supervisores autorizados podem publicar as regras.', flags: MessageFlags.Ephemeral });
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({
+          content: '⛔ Apenas o dono ou a liderança autorizada (Supervisor Dawn, Head, Admin e Supervisores) pode publicar as regras.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
       const channel = interaction.options.getChannel('canal') || interaction.channel;
-      const rules = embed(
-        `${isChristmasTheme() ? '🎄' : '📜'} DAWN STORE | 15 REGRAS OFICIAIS`,
-        '**1. Respeito é obrigatório** — Trate clientes, membros e equipe com educação.\n' +
-        '**2. Sem assédio ou discriminação** — Ofensas, preconceito, perseguição e ameaças não serão tolerados.\n' +
-        '**3. Sem spam ou flood** — Não repita mensagens, emojis, marcações ou abra tickets em sequência para chamar atenção.\n' +
-        '**4. Use os canais corretos** — Não desvie conversas, negociações ou denúncias para canais que não foram feitos para isso.\n' +
-        '**5. Divulgação só com autorização** — Anúncios, convites, links e propaganda de outras lojas ou servidores dependem de permissão da administração.\n' +
-        '**6. Proibido fingir ser outra pessoa** — Não se passe por dono, administrador, atendente, cliente ou representante da DAWN STORE.\n' +
-        '**7. Proteja suas informações** — Nunca compartilhe senha, token, código de verificação ou acesso à sua conta Roblox, Discord ou banco.\n' +
-        '**8. Cuidado com links e arquivos** — Não envie phishing, vírus, páginas falsas ou arquivos suspeitos; denuncie mensagens desse tipo à equipe.\n' +
-        '**9. Negociações somente pelo ticket oficial** — Confira produto, quantidade, preço e conta Roblox antes de prosseguir.\n' +
-        '**10. Pix somente pelo canal oficial** — Pague apenas os dados enviados pela equipe no ticket. A loja não pede pagamento para contas aleatórias por mensagem privada.\n' +
-        '**11. Comprovante verdadeiro** — É proibido editar, falsificar ou reutilizar comprovantes. A equipe confirma o recebimento antes de concluir o pedido.\n' +
-        '**12. Respeite estoque e fila** — Não pressione atendentes, não tente furar a fila e não abra pedidos duplicados para reservar a mesma fruta.\n' +
-        '**13. Confirme a entrega corretamente** — Não confirme uma troca antes de receber o item. Se houver problema, avise no próprio ticket e guarde as informações da negociação.\n' +
-        '**14. Proibido explorar falhas** — Não abuse de bugs do bot, do estoque, dos tickets ou dos sistemas da loja; informe a administração ao encontrar uma falha.\n' +
-        '**15. Decisões da equipe e recursos** — Respeite as orientações da moderação. Caso discorde de uma punição, peça revisão à liderança sem criar confusão ou usar contas alternativas.\n\n' +
-        '**⚖️ SISTEMA DE MEDIDAS DISCIPLINARES**\n' +
-        'A equipe considera a gravidade, as provas e o histórico. A sequência pode ser aplicada de forma progressiva, mas infrações graves podem pular etapas. Consulte as três medidas abaixo.',
-        isChristmasTheme() ? 0xB93838 : GOLD
+      if (!channel?.isTextBased() || typeof channel.send !== 'function') {
+        return await interaction.reply({
+          content: '❌ Escolha um canal de texto válido para publicar as regras.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const botMember = await guild.members.fetchMe();
+      const permissions = channel.permissionsFor(botMember);
+      const missing = [];
+      if (!permissions?.has(PermissionFlagsBits.ViewChannel)) missing.push('Ver Canal');
+      if (!permissions?.has(PermissionFlagsBits.SendMessages)) missing.push('Enviar Mensagens');
+      if (!permissions?.has(PermissionFlagsBits.EmbedLinks)) missing.push('Inserir Links');
+
+      if (missing.length) {
+        return await interaction.reply({
+          content: `🔒 Não consegui publicar em ${channel}. Libere estas permissões para o bot: **${missing.join(', ')}**. Você também pode escolher outro canal no campo \`canal\`.`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const color = isChristmasTheme() ? 0xB93838 : GOLD;
+      const ruleGroups = [
+        [
+          '**1. Respeito é obrigatório** — Trate clientes, membros e equipe com educação.',
+          '**2. Sem assédio ou discriminação** — Ofensas, preconceito, perseguição e ameaças não serão tolerados.',
+          '**3. Sem spam ou flood** — Não repita mensagens, emojis, marcações ou abra tickets em sequência para chamar atenção.',
+          '**4. Use os canais corretos** — Não desvie conversas, negociações ou denúncias para canais que não foram feitos para isso.',
+          '**5. Divulgação só com autorização** — Anúncios, convites, links e propaganda de outras lojas ou servidores dependem de permissão da administração.'
+        ],
+        [
+          '**6. Proibido fingir ser outra pessoa** — Não se passe por dono, administrador, atendente, cliente ou representante da DAWN STORE.',
+          '**7. Proteja suas informações** — Nunca compartilhe senha, token, código de verificação ou acesso à sua conta Roblox, Discord ou banco.',
+          '**8. Cuidado com links e arquivos** — Não envie phishing, vírus, páginas falsas ou arquivos suspeitos; denuncie mensagens desse tipo à equipe.',
+          '**9. Negociações somente pelo ticket oficial** — Confira produto, quantidade, preço e conta Roblox antes de prosseguir.',
+          '**10. Pix somente pelo canal oficial** — Pague apenas os dados enviados pela equipe no ticket. A loja não pede pagamento para contas aleatórias por mensagem privada.'
+        ],
+        [
+          '**11. Comprovante verdadeiro** — É proibido editar, falsificar ou reutilizar comprovantes. A equipe confirma o recebimento antes de concluir o pedido.',
+          '**12. Respeite estoque e fila** — Não pressione atendentes, não tente furar a fila e não abra pedidos duplicados para reservar a mesma fruta.',
+          '**13. Confirme a entrega corretamente** — Não confirme uma troca antes de receber o item. Se houver problema, avise no próprio ticket e guarde as informações da negociação.',
+          '**14. Proibido explorar falhas** — Não abuse de bugs do bot, do estoque, dos tickets ou dos sistemas da loja; informe a administração ao encontrar uma falha.',
+          '**15. Decisões da equipe e recursos** — Respeite as orientações da moderação. Caso discorde de uma punição, peça revisão à liderança sem criar confusão ou usar contas alternativas.'
+        ]
+      ];
+
+      const ruleEmbeds = ruleGroups.map((group, index) =>
+        embed(
+          `${isChristmasTheme() ? '🎄' : '📜'} DAWN STORE | REGRAS ${index * 5 + 1}–${index * 5 + 5}`,
+          group.join('\n\n'),
+          color
+        )
       );
-      rules.addFields(
+
+      const discipline = embed(
+        '⚖️ DAWN STORE | SISTEMA DISCIPLINAR',
+        'A equipe considera a gravidade, as provas e o histórico. As medidas podem ser progressivas; infrações graves podem pular etapas.',
+        color
+      ).addFields(
         {
           name: '🟡 SISTEMA 1 — AVISO / ADVERTÊNCIA',
           value: 'Para falhas leves, como spam inicial, desvio de assunto ou descumprimento pontual. A equipe explica a regra e registra o aviso quando necessário.'
@@ -3133,8 +3176,24 @@ client.on(Events.InteractionCreate, async interaction => {
           value: 'Punições não são brincadeira nem ferramenta de vingança. A equipe deve agir com provas, proporcionalidade e respeito. A liderança pode revisar uma medida quando houver erro ou nova evidência.'
         }
       );
-      await channel.send({ embeds: [rules], allowedMentions: { parse: [] } });
-      return await interaction.reply({ content: `✅ As 15 regras e o sistema de aviso, mute e banimento foram publicados em ${channel}.`, flags: MessageFlags.Ephemeral });
+
+      try {
+        await channel.send({
+          embeds: [...ruleEmbeds, discipline],
+          allowedMentions: { parse: [] }
+        });
+      } catch (error) {
+        console.error('Falha ao publicar as regras da DAWN STORE:', error);
+        return await interaction.reply({
+          content: `❌ O Discord recusou a publicação em ${channel}. Verifique Ver Canal, Enviar Mensagens e Inserir Links. Detalhe: ${String(error.message || error).slice(0, 300)}`,
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      return await interaction.reply({
+        content: `✅ As 15 regras e os 3 sistemas disciplinares foram publicados em ${channel}, em quatro blocos para facilitar a leitura.`,
+        flags: MessageFlags.Ephemeral
+      });
     }
 
     // PUBLICAR HIERARQUIA
