@@ -1859,7 +1859,18 @@ function buildStorePanel() {
     christmas ? 0xB93838 : GOLD
   );
 
+  panel.setAuthor({
+    name: "DAWN STORE • CATÁLOGO OFICIAL",
+    iconURL: client.user?.displayAvatarURL({ extension: "png", size: 128 })
+  });
+  panel.setThumbnail(client.user?.displayAvatarURL({ extension: "png", size: 256 }) || null);
+
   panel.addFields(
+    {
+      name: "🛒 COMO COMPRAR",
+      value: "① Escolha uma categoria e uma fruta.\n② O bot confere e reserva o estoque.\n③ Receba o QR Code Pix e o código copia e cola.\n④ A equipe confere o pagamento e realiza a entrega no ticket.",
+      inline: false
+    },
     {
       name: "🆕 🎁 COMBOS EM DESTAQUE • VALE A PENA",
       value: bundlesText.slice(0, 1024),
@@ -1924,6 +1935,22 @@ function buildStorePanel() {
     embeds: [panel],
     components: [new ActionRowBuilder().addComponents(menu)]
   };
+}
+
+async function refreshPublishedStorePanel(guild) {
+  const channelId = data.settings?.storePanelChannelId;
+  const messageId = data.settings?.storePanelMessageId;
+  if (!channelId || !messageId || !guild || guild.id !== GUILD_ID) return false;
+
+  const channel = guild.channels.cache.get(channelId)
+    || await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel?.isTextBased() || !channel.messages) return false;
+
+  const message = await channel.messages.fetch(messageId).catch(() => null);
+  if (!message || message.author.id !== client.user.id) return false;
+
+  await message.edit(buildStorePanel());
+  return true;
 }
 
 // =========================================================
@@ -3531,6 +3558,20 @@ client.once(Events.ClientReady, async bot => {
   } catch (error) {
     console.error('❌ Erro ao registrar comandos:', error);
   }
+
+  // Mantém o painel público sincronizado em segundo plano sem alterar pedidos ou inventário.
+  const storePanelTimer = setInterval(() => {
+    const guild = bot.guilds.cache.get(GUILD_ID);
+    if (guild) {
+      refreshPublishedStorePanel(guild).catch(error => {
+        console.error('Falha ao atualizar o painel público da loja:', error.message);
+      });
+    }
+  }, 120_000);
+  storePanelTimer.unref?.();
+  await refreshPublishedStorePanel(bot.guilds.cache.get(GUILD_ID)).catch(error => {
+    console.error('Falha na primeira sincronização do painel público:', error.message);
+  });
 });
 
 // Se o canal de um ticket for apagado, o pedido é cancelado e a unidade volta ao estoque.
@@ -4135,16 +4176,18 @@ client.on(Events.InteractionCreate, async interaction => {
           item.title === '🎄 DAWN STORE | EXPERIÊNCIA DE COMPRA'
         )
       );
-      if (previousPanel) {
-        await previousPanel.edit(buildStorePanel());
-      } else {
-        await channel.send(buildStorePanel());
-      }
+      const publishedPanel = previousPanel
+        ? await previousPanel.edit(buildStorePanel())
+        : await channel.send(buildStorePanel());
+
+      data.settings.storePanelChannelId = channel.id;
+      data.settings.storePanelMessageId = publishedPanel.id;
+      saveData();
 
       return await interaction.reply({
         content: previousPanel
-          ? `✅ Painel existente atualizado em ${channel}. As pessoas já verão os bundles em destaque.`
-          : `✅ Painel publicado em ${channel}.`,
+          ? `✅ Painel atualizado em ${channel}. Estoque, disponibilidade e preços serão sincronizados automaticamente a cada 2 minutos.`
+          : `✅ Painel publicado em ${channel}. Estoque, disponibilidade e preços serão sincronizados automaticamente a cada 2 minutos.`,
         flags: MessageFlags.Ephemeral
       });
     }
