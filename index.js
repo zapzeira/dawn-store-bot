@@ -512,14 +512,35 @@ async function handleStockWatchButton(interaction) {
   });
 }
 
-function queueOrders() {
+function activeTradeOrders() {
   return Object.values(data.orders)
-    .filter(order => order.status === 'open' && !order.assignedTo && order.type !== 'doubt')
+    .filter(order => order.status === 'open' && order.type !== 'doubt')
     .sort((a, b) => {
       const timeA = Date.parse(a.createdAt || 0) || 0;
       const timeB = Date.parse(b.createdAt || 0) || 0;
       return timeA - timeB || String(a.id).localeCompare(String(b.id));
     });
+}
+
+function queueOrders() {
+  return activeTradeOrders().filter(order => !order.assignedTo);
+}
+
+function ticketChannelName(order, position) {
+  const items = orderStockItems(order);
+  const fruitPart = items.length > 1
+    ? `combo-${items.map(item => norm(item.fruit)).join('-')}`
+    : norm(items[0]?.fruit || order.fruit);
+  const accounts = [...new Set(items.map(item =>
+    norm(item.robloxUsername || robloxUsernameForAccount(item.account)).replace(/\s+/g, '-')
+  ))].filter(Boolean);
+  const accountPart = accounts.join('-') || 'conta-pendente';
+  return `${String(position).padStart(2, '0')}-${fruitPart}-${accountPart}`
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 95)
+    .replace(/-+$/g, '');
 }
 
 function queuePosition(orderId) {
@@ -585,12 +606,24 @@ function buildOrderEmbed(order) {
 }
 
 async function refreshQueueDisplays(guild) {
-  const waiting = queueOrders();
-  for (const order of waiting) {
-    if (!order.channelId || !order.messageId) continue;
+  // Numera somente tickets ainda abertos. Ao concluir/cancelar, os números
+  // são recalculados do 01 em diante, sem contador histórico acumulado.
+  const active = activeTradeOrders();
+  for (let index = 0; index < active.length; index++) {
+    const order = active[index];
+    if (!order.channelId) continue;
     const channel = guild.channels.cache.get(order.channelId)
       || await guild.channels.fetch(order.channelId).catch(() => null);
     if (!channel?.isTextBased()) continue;
+
+    const desiredName = ticketChannelName(order, index + 1);
+    if (channel.name !== desiredName) {
+      await channel.setName(desiredName).catch(error => {
+        console.error(`Não consegui renumerar o ticket ${order.id}:`, error.message);
+      });
+    }
+
+    if (!order.messageId) continue;
     const message = await channel.messages.fetch(order.messageId).catch(() => null);
     if (!message) continue;
     const components = message.components;
@@ -1405,11 +1438,11 @@ async function openOrder(interaction, info) {
         staffRoles
       );
 
-      const safeName =
-        norm(user.username).replace(/\s+/g, '-').slice(0, 16) || 'cliente';
+      const activePosition = activeTradeOrders().findIndex(item => item.id === orderId) + 1;
+      const safeTicketName = ticketChannelName(data.orders[orderId], activePosition || 1);
 
       channel = await guild.channels.create({
-        name: `pedido-${norm(info.fruit).replace(/\s+/g, '-')}-${safeName}`.slice(0, 95),
+        name: safeTicketName,
         type: ChannelType.GuildText,
         parent: category.id,
         topic: `Pedido ${info.fruit} | Cliente ${user.id}`,
