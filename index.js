@@ -857,6 +857,42 @@ async function log(guild, messageEmbed) {
   }
 }
 
+async function announceCompletedDelivery(guild, order, actorId) {
+  const channelId = data.settings?.deliveryChannelId;
+  if (!guild || !channelId) return false;
+
+  const channel = guild.channels.cache.get(channelId)
+    || await guild.channels.fetch(channelId).catch(() => null);
+  if (!channel?.isTextBased()) {
+    console.error('Canal de entregas não encontrado ou não é de texto.');
+    return false;
+  }
+
+  const items = orderStockItems(order);
+  const products = items.map(item => item.fruit).join(' + ');
+  const accounts = items.map(item =>
+    `${item.fruit}: ${item.robloxUsername || robloxUsernameForAccount(item.account)}`
+  ).join('\n');
+
+  const card = embed(
+    '✅ PEDIDO ENTREGUE COM SUCESSO',
+    `**Pedido:** ${order.id}\n` +
+    `**Cliente:** <@${order.userId}>\n` +
+    `**Fruta(s) entregue(s):** ${products}\n` +
+    `**Entregue por:** <@${actorId}>\n` +
+    `**Conta(s) da entrega:**\n${accounts}`,
+    0x2D9D78
+  );
+
+  try {
+    await channel.send({ embeds: [card], allowedMentions: { parse: [] } });
+    return true;
+  } catch (error) {
+    console.error('Falha ao publicar confirmação no canal de entregas:', error.message);
+    return false;
+  }
+}
+
 function recordStockMovement({ fruit, account, quantity, operation, source, actorId = null, orderId = null }) {
   data.settings.stockHistory ||= [];
   data.settings.stockHistory.unshift({
@@ -984,25 +1020,29 @@ function recordAudit(guild, action, actorId, details, options = {}) {
   // A trilha é persistida localmente antes de tentar publicar no Discord.
   saveData();
 
+  // O canal público de funcionamento recebe somente os quatro eventos de pedido
+  // solicitados. O histórico completo continua salvo para /auditoria.
+  const publicFunctionalityActions = ['order_created', 'friend_confirmed', 'pix_verified', 'order_cancelled'];
   const channelId = data.settings?.performanceChannelId;
-  if (guild && channelId) {
+  if (guild && channelId && publicFunctionalityActions.includes(entry.action)) {
     const send = channel => {
       if (!channel?.isTextBased()) return;
       const card = embed(
-        `🧾 ${auditActionLabel(entry.action)}`,
+        `📋 ${auditActionLabel(entry.action)}`,
         `${entry.details || 'Sem detalhes adicionais.'}\n` +
+        (entry.targetId ? `**Cliente:** <@${entry.targetId}>\n` : '') +
         `**Responsável:** ${entry.actorId ? `<@${entry.actorId}>` : 'Sistema'}\n` +
         (entry.orderId ? `**Pedido:** ${entry.orderId}` : ''),
         0x5865F2
       );
       channel.send({ embeds: [card], allowedMentions: { parse: [] } }).catch(error => {
-        console.error('Falha ao publicar auditoria no canal configurado:', error.message);
+        console.error('Falha ao publicar evento no canal de funcionamento:', error.message);
       });
     };
     const cached = guild.channels.cache.get(channelId);
     if (cached) send(cached);
     else guild.channels.fetch(channelId).then(send).catch(error => {
-      console.error('Canal de desempenho indisponível:', error.message);
+      console.error('Canal de funcionamento indisponível:', error.message);
     });
   }
   return entry;
@@ -2895,8 +2935,18 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName('configurar-desempenho')
-    .setDescription('Define o canal público de auditoria e desempenho')
-    .addChannelOption(o => o.setName('canal').setDescription('Canal privado desempenho-geral').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+    .setDescription('Define o canal público de funcionamento da loja')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal público somente leitura para eventos dos pedidos').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName('configurar-funcionamento')
+    .setDescription('Define o canal público de funcionamento da loja')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal público somente leitura para eventos dos pedidos').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName('configurar-entregas')
+    .setDescription('Define o canal que registra somente pedidos entregues')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal público somente leitura de entregas concluídas').addChannelTypes(ChannelType.GuildText).setRequired(true)),
 
   new SlashCommandBuilder()
     .setName('configurar-comunidade')
@@ -3478,6 +3528,7 @@ async function handleOrderButton(interaction) {
           `Itens baixados: ${orderItems.map(item => `${item.fruit} em ${item.account}`).join('; ')}.`
         )
       );
+      await announceCompletedDelivery(interaction.guild, order, interaction.user.id);
 
       return await interaction.editReply({
         content: '✅ Troca confirmada. O estoque foi atualizado e o pedido foi concluído.'
@@ -4683,7 +4734,7 @@ client.on(Events.InteractionCreate, async interaction => {
 
     // PAINEL DE CONTROLE RESTRITO A SUPERVISOR ADMIN OU SUPERIOR
 
-    if (['configurar-desempenho', 'tema-loja'].includes(command)) {
+    if (['configurar-desempenho', 'configurar-funcionamento', 'configurar-entregas', 'tema-loja'].includes(command)) {
       if (!member || !isAdminOrAbove(member)) {
         return await interaction.reply({
           content: '⛔ Este painel é restrito a Supervisor Admin e cargos acima.',
@@ -4692,17 +4743,36 @@ client.on(Events.InteractionCreate, async interaction => {
       }
     }
 
-    if (command === 'configurar-desempenho') {
+    if (['configurar-desempenho', 'configurar-funcionamento'].includes(command)) {
       const channel = interaction.options.getChannel('canal', true);
+      if (channel.id === data.settings?.deliveryChannelId) {
+        return await interaction.reply({ content: '❌ O canal de funcionamento precisa ser diferente do canal de entregas.', flags: MessageFlags.Ephemeral });
+      }
       try {
-        await configurePublicReadOnlyChannel(guild, channel, 'auditoria e desempenho');
+        await configurePublicReadOnlyChannel(guild, channel, 'funcionamento da loja');
       } catch (error) {
         return await interaction.reply({ content: `❌ Não consegui configurar o canal: ${error.message}`, flags: MessageFlags.Ephemeral });
       }
       data.settings.performanceChannelId = channel.id;
       saveData();
-      recordAudit(guild, 'performance_channel_set', interaction.user.id, `Canal público de auditoria configurado: #${channel.name}.`);
-      return await interaction.reply({ content: `✅ ${channel} agora é **público para todos** e somente leitura. O bot publicará os registros de auditoria e desempenho ali.`, flags: MessageFlags.Ephemeral });
+      recordAudit(guild, 'performance_channel_set', interaction.user.id, `Canal público de funcionamento configurado: #${channel.name}.`);
+      return await interaction.reply({ content: `${channel} agora é **público para todos** e somente leitura. Ele receberá somente: novo pedido, amizade confirmada, Pix conferido e pedido cancelado.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'configurar-entregas') {
+      const channel = interaction.options.getChannel('canal', true);
+      if (channel.id === data.settings?.performanceChannelId) {
+        return await interaction.reply({ content: '❌ O canal de entregas precisa ser diferente do canal de funcionamento.', flags: MessageFlags.Ephemeral });
+      }
+      try {
+        await configurePublicReadOnlyChannel(guild, channel, 'entregas concluídas');
+      } catch (error) {
+        return await interaction.reply({ content: `❌ Não consegui configurar o canal: ${error.message}`, flags: MessageFlags.Ephemeral });
+      }
+      data.settings.deliveryChannelId = channel.id;
+      saveData();
+      recordAudit(guild, 'delivery_channel_set', interaction.user.id, `Canal de entregas configurado: #${channel.name}.`);
+      return await interaction.reply({ content: `${channel} agora é **público para todos** e somente leitura. Ele receberá uma mensagem apenas quando a equipe confirmar que a troca foi concluída e a fruta foi entregue ao cliente.`, flags: MessageFlags.Ephemeral });
     }
 
     if (command === 'configurar-comunidade') {
