@@ -902,8 +902,9 @@ async function log(guild, messageEmbed) {
     data.settings?.communityChannelId,
     data.settings?.storePanelChannelId
   ].filter(Boolean);
-  if (publicChannelIds.includes(channel.id)) {
-    console.warn('Canal de logs internos aponta para um canal público; envio geral bloqueado para preservar os feeds.');
+  const everyoneCanView = channel.permissionsFor(guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel);
+  if (publicChannelIds.includes(channel.id) || everyoneCanView) {
+    console.warn('Canal de logs internos está público; envio geral bloqueado para preservar a privacidade da equipe.');
     return;
   }
 
@@ -4814,7 +4815,8 @@ client.on(Events.InteractionCreate, async interaction => {
       recordAudit(guild, 'support_general_requested', member.id, 'Solicitação voluntária para Suporte Geral enviada.', { targetId: member.id, meta: { requestId: request.id } });
       const destination = staffLogChannel(guild);
       const publicIds = [data.settings?.performanceChannelId, data.settings?.deliveryChannelId, data.settings?.doubtsChannelId, data.settings?.newStockChannelId, data.settings?.communityChannelId, data.settings?.storePanelChannelId].filter(Boolean);
-      if (destination?.isTextBased() && !publicIds.includes(destination.id)) {
+      const publicToEveryone = destination?.permissionsFor(guild.roles.everyone)?.has(PermissionFlagsBits.ViewChannel);
+      if (destination?.isTextBased() && !publicIds.includes(destination.id) && !publicToEveryone) {
         await destination.send({
           content: generalRole ? '<@&' + generalRole.id + '>' : '',
           embeds: [embed('📨 SOLICITAÇÃO VOLUNTÁRIA | SUPORTE GERAL',
