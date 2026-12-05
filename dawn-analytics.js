@@ -163,6 +163,8 @@ function summarizeStaffPerformance(db, members, sinceMs = 0) {
     b.completed - a.completed ||
     b.firstResponses - a.firstResponses ||
     b.supportResolved - a.supportResolved ||
+    b.supportEscalated - a.supportEscalated ||
+    b.supportClaimed - a.supportClaimed ||
     (b.averageRating || 0) - (a.averageRating || 0) ||
     b.claimed - a.claimed ||
     a.name.localeCompare(b.name, 'pt-BR')
