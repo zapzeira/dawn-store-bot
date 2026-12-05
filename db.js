@@ -59,6 +59,7 @@ function defaultDb() {
     settings: {
       staffLogChannelId: null,
       logChannelId: null,
+      deliveryChannelId: null,
       queueStartHour: 13,
       queueEndHour: 18,
       queueTimeZone: 'America/Sao_Paulo',
