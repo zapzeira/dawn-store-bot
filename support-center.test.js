@@ -42,6 +42,17 @@ test('assigns, escalates, resolves and reopens a ticket while preserving history
   assert.ok(ticket.history.some(item => item.action === 'reopened'));
 });
 
+test('stores voluntary requests to join Support General and lets leadership decide them', () => {
+  const db = makeDb();
+  const request = support.requestSupportGeneral(db, 'staff-1', 'Quero assumir casos mais complexos.');
+  assert.equal(request.status, 'pending');
+  assert.throws(() => support.requestSupportGeneral(db, 'staff-1', 'Outra solicitação'), /pendente/);
+  assert.equal(support.listSupportGeneralRequests(db).length, 1);
+  const decided = support.decideSupportGeneralRequest(db, 'staff-1', 'leader-1', true, 'Aprovado após avaliação.');
+  assert.equal(decided.status, 'approved');
+  assert.equal(support.listSupportGeneralRequests(db).length, 0);
+});
+
 test('stores private notes, tags and priority and summarizes the queues', () => {
   const db = makeDb();
   const ticket = makeTicket(db);
