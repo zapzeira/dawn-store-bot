@@ -261,7 +261,7 @@ const client = new Client({
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent
   ],
-  partials: [Partials.Message]
+  partials: [Partials.Message, Partials.Channel]
 });
 // =========================================================
 // CATÁLOGO
@@ -3690,6 +3690,11 @@ client.once(Events.ClientReady, async bot => {
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
   console.log(`🌅 DAWN STORE BOT | ${bot.user.tag}`);
   console.log('━━━━━━━━━━━━━━━━━━━━━━━━━━━━');
+  if (isTicketEvidenceEnabled()) {
+    console.log('🔐 Registro criptografado de mensagens dos tickets: ATIVO.');
+  } else {
+    console.warn('⚠️ Registro criptografado de tickets DESATIVADO. Configure TICKET_EVIDENCE_KEY no .env.');
+  }
 
   const rest = new REST({ version: '10' })
     .setToken(DISCORD_TOKEN);
