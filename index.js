@@ -16,7 +16,8 @@ const {
   UserSelectMenuBuilder,
   ChannelType,
   PermissionFlagsBits,
-  MessageFlags
+  MessageFlags,
+  Partials
 } = require('discord.js');
 
 const { loadDb, saveDb, getLogChannelId, setLogChannelId } = require('./db');
@@ -26,6 +27,9 @@ const {
   appendAuditEntry, recentAuditEntries, summarizeStaffPerformance,
   summarizeStore, drawUniqueWinners
 } = require('./dawn-analytics');
+const {
+  isTicketEvidenceEnabled, appendTicketEvidence, readTicketEvidence
+} = require('./ticket-evidence');
 
 // =========================================================
 // DAWN STORE | PEDIDOS E TROCAS DENTRO DO JOGO
@@ -256,7 +260,8 @@ const client = new Client({
     GatewayIntentBits.GuildMembers,
     GatewayIntentBits.GuildMessages,
     GatewayIntentBits.MessageContent
-  ]
+  ],
+  partials: [Partials.Message]
 });
 // =========================================================
 // CATÁLOGO
