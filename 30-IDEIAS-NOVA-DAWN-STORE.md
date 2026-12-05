@@ -1,46 +1,67 @@
-# DAWN STORE — 30 melhorias para a nova loja
+# DAWN STORE — Hiper atualização e 30 recursos
 
-Este documento separa o que já entrou nesta atualização das próximas ideias. Os itens marcados como **Implementado** estão no código desta versão; os demais são propostas para evoluções futuras e não são apresentados como funções já disponíveis.
+Esta lista separa recursos já presentes no bot das próximas melhorias. **Implementado** significa que existe no código desta versão; **Próxima etapa** é uma ideia ainda não anunciada como função ativa.
 
-## Implementado nesta atualização
+## Recursos implementados
 
-1. **Aviso de estoque em tempo real** — cada adição de fruta gera uma publicação no canal de novidades.
-2. **Origem do estoque** — ao usar `/estoque-adicionar`, a equipe pode marcar Giro, Compra, Reposição ou Outro.
-3. **Quantidade e preço no aviso** — a publicação mostra quanto foi adicionado, total cadastrado, unidades disponíveis e preço atual.
-4. **Bundles em destaque** — a opção de combos aparece antes das raridades, com o selo “🆕 Combos • VALE A PENA”.
-5. **Auditoria e desempenho públicos** — `/auditoria`, `/desempenho` e `/registro-geral` respondem no canal, sem resposta privada.
-6. **Canal público somente leitura** — os canais configurados para auditoria/desempenho e novidades podem ser preparados pelo bot para todos visualizarem, sem permitir mensagens comuns.
-7. **Comando de fechamento** — `/fechar-ticket` solicita o encerramento e mantém a confirmação de exclusão nas mãos do cliente.
+1. **Aviso de estoque em tempo real** — cada adição publica a fruta, quantidade, total, disponibilidade, preço e origem.
+2. **Origem do estoque** — a equipe identifica Giro, Compra, Reposição ou Outro ao adicionar unidades.
+3. **Combos em destaque** — aparecem antes das raridades, com selo 🆕 e indicação “VALE A PENA”.
+4. **Catálogo renovado** — mostra unidades disponíveis, tipos de fruta com estoque e disponibilidade por raridade.
+5. **Favoritos pessoais** — cada cliente salva até 10 frutas com `/favorito-adicionar`, remove com `/favorito-remover` e consulta com `/favoritos`.
+6. **Acesso rápido aos favoritos** — o seletor da loja tem a opção ⭐ Meus favoritos.
+7. **Pesquisa de catálogo** — `/buscar-fruta` encontra frutas pelo nome ou por parte do nome e permite selecionar o resultado.
+8. **Acompanhamento do pedido** — `/meus-pedidos` mostra os últimos pedidos do próprio cliente e a etapa atual.
+9. **Alerta de queda de preço** — `/alerta-preco` envia mensagem privada quando a equipe reduz o preço até o limite cadastrado.
+10. **Gestão de alertas de preço** — `/meus-alertas` lista e `/alertas-remover` cancela alertas.
+11. **Votação de reposição** — `/votar-reposicao` registra ou retira o voto do cliente em uma fruta.
+12. **Ranking de procura** — `/demanda-reposicao` mostra as frutas mais votadas e indica se já há estoque.
+13. **Central de dúvidas** — `/duvidas` explica pedido, reserva, fila, pagamento e notificações.
+14. **Auditoria pública** — `/auditoria` apresenta registros visíveis no canal de resposta.
+15. **Desempenho público** — `/desempenho` apresenta atividade da equipe com contexto para interpretação humana.
+16. **Registro geral público** — `/registro-geral` consolida pedidos, receita registrada, estoque, fila e atividade.
+17. **Canais públicos somente leitura** — canais de avisos e auditoria podem ser configurados para todos visualizarem, sem mensagens comuns.
+18. **Fechamento controlado de ticket** — `/fechar-ticket` solicita encerramento e mantém a confirmação de exclusão com o cliente.
+19. **Reserva de estoque** — o bot confere e reserva as unidades antes de criar o ticket; pedidos não disputam a mesma unidade.
+20. **Prioridade de contas** — Conta 1 é consultada antes da Conta 2.
+21. **Fila por ordem de chegada** — pedidos aguardam e recebem posição de fila.
+22. **Cobrança Pix acompanhada** — a equipe emite e confere manualmente o pagamento dentro do ticket.
+23. **Avaliação de atendimento** — o cliente pode avaliar o atendimento após a conclusão.
+24. **Sorteios da comunidade** — participação gratuita e encerramento com apuração de vencedores.
+25. **Eventos da comunidade** — clientes confirmam presença e a equipe encerra inscrições.
+26. **Sugestões com votação** — a comunidade envia e apoia ideias.
+27. **Formulário de recrutamento** — candidatura por formulário ou entrevista em ticket privado.
+28. **Proteção de pedidos** — cancelamento e exclusão confirmada liberam a reserva conforme o fluxo registrado.
+29. **Registro de ações** — movimentações relevantes alimentam a auditoria persistente.
+30. **Tema sazonal** — tema automático de Natal em dezembro, com opção manual clássica ou natalina.
 
-## Próximas ideias para a evolução da loja
+## Próximas etapas — ainda não implementadas
 
-8. **Alerta de estoque baixo** — aviso automático quando uma fruta atingir uma quantidade mínima configurável.
-9. **Histórico por fruta** — linha do tempo com entradas, saídas, origem e responsável por cada ajuste.
-10. **Histórico de preços** — consulta às mudanças de preço e seus responsáveis.
-11. **Cupons promocionais** — códigos com validade, limite de usos e desconto definido pela equipe.
-12. **Pontos de fidelidade** — pontos por compras concluídas, com regras claras de resgate.
-13. **Níveis VIP** — categorias de cliente com benefícios transparentes e metas de compras.
-14. **Indicação premiada** — código de convite que registra novos clientes e libera recompensa após compra válida.
-15. **Lista de favoritos** — cliente salva frutas e combos para encontrar mais rápido.
-16. **Combos por tempo limitado** — ofertas com início e fim programados, sem alterar o preço normal das frutas.
-17. **Montador de combos** — equipe seleciona frutas, calcula o total e define um desconto antes de publicar.
-18. **Votação de reposição** — comunidade vota nas frutas que gostaria de ver no próximo estoque.
-19. **Painel de procura** — mostra quais frutas recebem mais pedidos e alertas de interesse.
-20. **Ranking de vendas** — relatório das frutas e combos mais vendidos por período.
-21. **Tempo médio de atendimento ao vivo** — painel com espera média e quantidade de pedidos na fila.
-22. **Acompanhamento do pedido por etapas** — cliente vê aberto, assumido, pagamento conferido e troca concluída.
-23. **Agendamento de atendimento** — cliente escolhe uma janela de horário disponível para atendimento.
-24. **Lembrete de ticket parado** — alerta à equipe quando um pedido fica sem resposta por um período configurado.
-25. **Central de dúvidas automática** — respostas para perguntas frequentes sobre estoque, Pix, fila e entrega.
-26. **Busca melhorada no catálogo** — filtro por preço, raridade, disponibilidade e tipo de uso.
-27. **Avaliação detalhada** — cliente avalia separadamente rapidez, educação e conclusão da troca.
-28. **Resumo público semanal** — relatório simples com vendas concluídas, frutas repostas e atividade geral da loja.
-29. **Escala de atendimento** — equipe registra disponibilidade e o bot mostra quem está de plantão.
-30. **Campanhas sazonais** — missões, metas comunitárias e ofertas temáticas com regras e prazo visíveis.
+- Alerta automático de estoque baixo com limite configurável.
+- Histórico detalhado de entradas e saídas por fruta.
+- Histórico comparativo de preços.
+- Cupons com validade, limite de usos e regras contra abuso.
+- Pontos de fidelidade calculados apenas após pedidos concluídos.
+- Níveis VIP com benefícios definidos e transparentes.
+- Programa de indicação com recompensa após compra válida.
+- Combos temporários com início e término programados.
+- Montador de combos para supervisores.
+- Ranking de vendas por período.
+- Painel de tempo médio de resposta e espera.
+- Resumo semanal automático para a comunidade.
 
-## Observações de operação
+## Como aplicar a atualização
 
-- Para ativar os avisos, configure o canal com `/configurar-estoque-novo`.
-- Para tornar o canal de auditoria/desempenho público e somente leitura, execute novamente `/configurar-desempenho` escolhendo o canal desejado.
-- Os canais públicos de avisos e auditoria devem ser canais de texto e o bot precisa de **Gerenciar Canais**, **Ver Canal**, **Enviar Mensagens**, **Ler Histórico de Mensagens** e **Inserir Links**.
-- As ideias da segunda seção são planejamento; ainda precisam ser implementadas e testadas antes de serem anunciadas aos clientes.
+1. Pare o bot com `Ctrl + C` no terminal do Codespaces.
+2. Execute:
+
+```bash
+git pull origin main && npm run check && npm start
+```
+
+3. No Discord, execute `/ticket-painel` no canal da loja para atualizar o painel existente.
+4. Para os canais públicos, configure ou confirme `/configurar-estoque-novo` e `/configurar-desempenho`.
+
+Os novos favoritos, votos e alertas são gravados nas configurações persistentes do bot. A atualização de código não altera preços, inventário, contas, pedidos ou reservas já existentes.
+
+**Importante:** os alertas de preço dependem de a equipe reduzir o preço usando `/preco-definir`. Os avisos de estoque dependem da equipe cadastrar corretamente cada entrada com `/estoque-adicionar`. O código passou pela validação de sintaxe; as interações novas ainda precisam de teste dentro do servidor Discord.
