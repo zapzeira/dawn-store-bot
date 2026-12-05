@@ -5425,6 +5425,66 @@ client.on(Events.InteractionCreate, async interaction => {
       });
     }
 
+    if (command === 'evidencia-ticket') {
+      if (!member || !isSalesStaff(member)) {
+        return await interaction.reply({
+          content: '⛔ Somente a STAFF autorizada pode exportar evidências de tickets.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      if (!isTicketEvidenceEnabled()) {
+        return await interaction.reply({
+          content: '🔐 O registro criptografado não está ativo. Configure TICKET_EVIDENCE_KEY no .env e reinicie o bot.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const orderId = interaction.options.getString('pedido', true).trim();
+      const order = data.orders?.[orderId];
+      if (!order || order.guildId !== guild.id || order.type !== 'trade') {
+        return await interaction.reply({
+          content: '❌ Não encontrei esse pedido de venda neste servidor.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      let evidence;
+      try {
+        evidence = readTicketEvidence(orderId);
+      } catch (error) {
+        console.error('Falha na verificação de evidências:', error.message);
+        return await interaction.reply({
+          content: '❌ A verificação falhou. O arquivo pode estar alterado, incompleto ou a chave pode não corresponder. Não vou exportar um registro sem validação.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      if (!evidence.count) {
+        return await interaction.reply({
+          content: 'ℹ️ Ainda não há mensagens registradas para este pedido. O sistema só captura mensagens enviadas depois de ser ativado.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const transcript = buildTicketEvidenceTranscript(order, evidence);
+      const fileBuffer = Buffer.from(transcript, 'utf8');
+      if (fileBuffer.length > 7_500_000) {
+        return await interaction.reply({
+          content: '⚠️ O histórico é grande demais para um único arquivo. Peça a um administrador para exportar o registro em partes.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const attachment = new AttachmentBuilder(fileBuffer, {
+        name: 'DAWN-EVIDENCIA-' + orderId + '.txt'
+      });
+      return await interaction.reply({
+        content: '🔐 Evidência exportada. **Integridade verificada: OK.** Eventos registrados: **' +
+          evidence.count + '**. Esta resposta é visível somente para você.',
+        files: [attachment],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
     if (command === 'pedidos') {
       if (!member || !isSalesStaff(member)) {
         return await interaction.reply({
@@ -5515,6 +5575,82 @@ function recordTicketEvidenceSafely(order, message, event, payload, timestamp) {
   } catch (error) {
     console.error(`Falha ao registrar evidência do pedido ${order.id}:`, error.message);
   }
+}
+
+function appendEvidenceSnapshot(lines, label, snapshot) {
+  if (!snapshot) {
+    lines.push(label + ': versão anterior não estava disponível no cache do Discord.');
+    return;
+  }
+  lines.push(label + ': ' + (snapshot.authorType || 'AUTOR') + ' — ' +
+    (snapshot.authorTag || 'Autor indisponível') +
+    (snapshot.authorId ? ' (' + snapshot.authorId + ')' : ''));
+  lines.push(snapshot.content ? snapshot.content : '[mensagem sem texto]');
+  for (const file of snapshot.attachments || []) {
+    lines.push('[ANEXO] ' + file.name + ' | ' + (file.contentType || 'tipo desconhecido') +
+      ' | ' + (file.size || 0) + ' bytes | ' + (file.url || 'URL indisponível'));
+  }
+  for (const item of snapshot.embeds || []) {
+    lines.push('[EMBED] ' + (item.title || '') +
+      (item.description ? '\\n' + item.description : '') +
+      (item.url ? '\\n' + item.url : ''));
+    for (const field of item.fields || []) {
+      lines.push((field.name || 'Campo') + ': ' + (field.value || ''));
+    }
+  }
+}
+
+function buildTicketEvidenceTranscript(order, evidence) {
+  const customer = order.username || order.userId || 'Cliente desconhecido';
+  const items = order.items?.length
+    ? order.items.map(item => item.fruit).join(' + ')
+    : order.fruit;
+  const lines = [
+    'DAWN STORE — REGISTRO DE SEGURANÇA DO TICKET',
+    'Pedido: ' + order.id,
+    'Cliente: ' + customer + ' (ID ' + order.userId + ')',
+    'Produto(s): ' + items,
+    'Status atual: ' + order.status,
+    'Eventos registrados: ' + evidence.count,
+    'Verificação criptográfica: ' + evidence.integrity,
+    'Hash encadeado final (HMAC-SHA-256): ' + evidence.finalHash,
+    '',
+    'Este arquivo foi descriptografado pelo bot após validar as assinaturas e a sequência dos registros.',
+    'Mensagens editadas preservam a captura original e a versão posterior, quando disponível.',
+    'A exclusão de uma mensagem é registrada como evento observado; o Discord não informa ao bot quem executou a exclusão.',
+    'Anexos são registrados com nome, tipo, tamanho e URL; o conteúdo binário do arquivo não é copiado.',
+    'O registro não é uma certificação jurídica nem prova identidade civil fora da conta Discord.',
+    '',
+    '================ CONVERSA ================'
+  ];
+
+  for (const entry of evidence.events) {
+    const time = new Date(entry.timestamp).toLocaleString('pt-BR', {
+      timeZone: 'America/Sao_Paulo'
+    });
+    lines.push('');
+    lines.push('[' + time + '] #' + entry.sequence + ' | ' + entry.event.toUpperCase() +
+      ' | mensagem ' + (entry.messageId || 'sem ID'));
+
+    const payload = entry.payload || {};
+    if (entry.event === 'message') {
+      appendEvidenceSnapshot(lines, 'MENSAGEM', payload);
+    } else if (entry.event === 'message_edited') {
+      lines.push('A mensagem foi editada. O registro original permanece salvo.');
+      appendEvidenceSnapshot(lines, 'ANTES DA EDIÇÃO', payload.before);
+      appendEvidenceSnapshot(lines, 'DEPOIS DA EDIÇÃO', payload.after);
+    } else if (entry.event === 'message_deleted' || entry.event === 'message_bulk_deleted') {
+      lines.push('EXCLUSÃO OBSERVADA. O bot não atribui a ação a uma pessoa, pois o evento do Discord não identifica quem removeu a mensagem.');
+      appendEvidenceSnapshot(lines, 'DADOS DISPONÍVEIS DA MENSAGEM', payload);
+    } else {
+      lines.push(JSON.stringify(payload, null, 2));
+    }
+  }
+
+  lines.push('');
+  lines.push('================ FIM DO REGISTRO ================');
+  lines.push('Hash final: ' + evidence.finalHash);
+  return lines.join('\\n');
 }
 
 // Registra mensagens de tickets de venda antes das métricas de primeira resposta.
