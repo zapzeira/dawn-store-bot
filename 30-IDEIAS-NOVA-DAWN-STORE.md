@@ -40,6 +40,7 @@ Esta lista separa recursos já presentes no bot das próximas melhorias. **Imple
 34. **Cupons promocionais** — códigos com percentual, validade, quantidade máxima de usos e pedido mínimo opcional.
 35. **Reserva e resgate seguro de cupons** — usos ficam reservados no ticket, são liberados ao cancelar e só são contabilizados quando a troca é concluída.
 36. **Ranking de vendas por período** — supervisores comparam frutas mais entregues e atendentes em destaque nos últimos 7 dias, 30 dias ou em todo o histórico; só entram pedidos concluídos.
+37. **Vitrine sincronizada em segundo plano** — o painel público salvo por `/ticket-painel` atualiza disponibilidade e resumo da loja a cada 2 minutos, sem publicar mensagens duplicadas.
 
 ## Próximas etapas — ainda não implementadas
 
@@ -74,6 +75,7 @@ git pull origin main && npm run check && npm start
 - `/cupom-aplicar codigo` — o cliente aplica o desconto no próprio ticket, antes de a cobrança Pix ser emitida.
 - `/cupom-desativar codigo` — supervisores bloqueiam novas aplicações daquele código.
 - `/ranking-vendas periodo` — supervisores veem os produtos mais entregues, o volume concluído, a receita registrada e os atendentes em destaque.
+- `/ticket-painel` — publica ou atualiza a vitrine e registra a mensagem para sincronização automática a cada 2 minutos.
 
 Os cupons podem ser combinados com o desconto do Clube DAWN. A economia de cada benefício aparece separadamente no pedido e na cobrança Pix. O uso só é consumido quando a troca é concluída; se o pedido for cancelado, a reserva do cupom é liberada.
 
