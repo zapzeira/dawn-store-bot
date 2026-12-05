@@ -3142,7 +3142,7 @@ client.on(Events.InteractionCreate, async interaction => {
         '— Avise a equipe pelo ticket antes de confirmar a troca. Guarde o comprovante e não confirme uma entrega que ainda não recebeu.',
         '',
         'Dúvidas? Use os canais oficiais da DAWN STORE.'
-      ].join('\\n');
+      ].join('\n');
 
       const rulesEmbed = embed(
         '❄️ DAWN STORE | REGRAS DA LOJA',
