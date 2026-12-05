@@ -1069,7 +1069,8 @@ function auditActionLabel(action) {
     support_ticket_priority: 'Prioridade do ticket alterada',
     support_ticket_rated: 'Atendimento avaliado pelo cliente',
     support_ticket_transferred: 'Atendimento transferido',
-    support_sla_changed: 'SLA do suporte alterado'
+    support_sla_changed: 'SLA do suporte alterado',
+    support_ticket_tagged: 'Etiqueta de ticket adicionada'
   };
   return labels[action] || String(action || 'Atividade registrada');
 }
@@ -4970,8 +4971,7 @@ client.on(Events.InteractionCreate, async interaction => {
         embeds: [embed('📊 INDICADORES DO SUPORTE',
           'Tickets: **' + stats.total + '**\\nAbertos: **' + stats.open + '**\\nResolvidos: **' + stats.resolved +
           '**\\nAguardando Suporte de Dúvidas: **' + stats.waitingDoubts + '**\\nAguardando Suporte Geral: **' + stats.waitingGeneral +
-          '**\\nEm atendimento: **' + stats.assigned + '**\\nFora do SLA: **' + stats.overdue + '**\\nSLA configurado: **' + slaMinutes + ' min**' +
-          '\\n**Prioridade alta: **' + stats.high + '**\\nUrgentes: **' + stats.urgent + '**\\nTempo médio de resolução: **' +
+          '**\\nEm atendimento: **' + stats.assigned + '**\\nFora do SLA: **' + stats.overdue + '**\\nSLA configurado: **' + slaMinutes + ' min**\\n**Prioridade alta: **' + stats.high + '**\\nUrgentes: **' + stats.urgent + '**\\nTempo médio de resolução: **' +
           (stats.averageResolutionMinutes === null ? '—' : stats.averageResolutionMinutes.toFixed(1) + ' min') +
           '\\n**Avaliação média: **' + (stats.averageRating === null ? '—' : stats.averageRating.toFixed(1) + '/5') + '**')],
         flags: MessageFlags.Ephemeral
@@ -5091,6 +5091,8 @@ client.on(Events.InteractionCreate, async interaction => {
         const tag = interaction.options.getString('etiqueta', true);
         addSupportTag(data, ticket.id, member.id, tag);
         saveData();
+        await updateSupportTicketMessage(guild, ticket);
+        recordAudit(guild, 'support_ticket_tagged', member.id, 'Etiqueta ' + tag + ' adicionada ao ticket ' + ticket.id + '.', { targetId: ticket.userId, meta: { ticketId: ticket.id, tag } });
         return await interaction.reply({ content: '🏷️ Etiqueta **' + tag + '** adicionada ao ticket.', flags: MessageFlags.Ephemeral });
       }
 
