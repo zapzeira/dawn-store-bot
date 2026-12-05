@@ -953,7 +953,10 @@ function auditActionLabel(action) {
     staff_log_channel_set: 'Canal de logs configurado',
     rating_submitted: 'Avaliação de cliente recebida',
     price_alert_sent: 'Alerta de queda de preço enviado',
-    loyalty_manual_credit: 'Crédito manual do Clube DAWN'
+    loyalty_manual_credit: 'Crédito manual do Clube DAWN',
+    coupon_created: 'Cupom promocional criado',
+    coupon_disabled: 'Cupom promocional desativado',
+    coupon_applied: 'Cupom aplicado a pedido'
   };
   return labels[action] || String(action || 'Atividade registrada');
 }
@@ -4968,11 +4971,12 @@ client.on(Events.InteractionCreate, async interaction => {
     if (command === 'cupons') {
       const now = Date.now();
       const coupons = Object.values(data.settings.coupons || {}).filter(coupon =>
-        coupon.active && Date.parse(coupon.expiresAt) > now && Number(coupon.uses || 0) < Number(coupon.maxUses || 0)
+        coupon.active && Date.parse(coupon.expiresAt) > now &&
+        Number(coupon.maxUses || 0) - Number(coupon.uses || 0) - activeCouponReservationCount(coupon) > 0
       );
       const lines = coupons.slice(0, 15).map(coupon =>
         '🎟️ **' + coupon.code + '** — ' + coupon.percent + '% OFF • ' +
-        Math.max(0, coupon.maxUses - coupon.uses) + ' uso(s) restante(s)' +
+        Math.max(0, coupon.maxUses - coupon.uses - activeCouponReservationCount(coupon)) + ' uso(s) restante(s)' +
         (coupon.minOrder > 0 ? ' • mínimo ' + money(coupon.minOrder) : '') +
         ' • expira <t:' + Math.floor(Date.parse(coupon.expiresAt) / 1000) + ':R>'
       );
