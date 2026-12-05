@@ -4830,7 +4830,37 @@ client.on(Events.InteractionCreate, async interaction => {
       return await interaction.reply({ content: 'Solicitação de <@' + target.id + '> recusada. O membro permanece no cargo atual.', flags: MessageFlags.Ephemeral, allowedMentions: { users: [target.id] } });
     }
 
-    const supportCommands = ['suporte-assumir', 'suporte-escalar', 'suporte-resolver', 'suporte-reabrir', 'suporte-nota', 'suporte-prioridade', 'suporte-fila', 'suporte-status', 'suporte-etiqueta', 'suporte-historico'];
+    if (command === 'suporte-fila' || command === 'suporte-status') {
+      if (!member || !isSupportStaff(member)) return await interaction.reply({ content: '⛔ Este painel é exclusivo da equipe de suporte.', flags: MessageFlags.Ephemeral });
+      if (command === 'suporte-status' && !isSupportGeneral(member)) {
+        return await interaction.reply({ content: '⛔ Indicadores gerais são exclusivos do Suporte Geral e liderança.', flags: MessageFlags.Ephemeral });
+      }
+      if (command === 'suporte-fila') {
+        const requested = interaction.options.getString('equipe') || 'todas';
+        const queue = isSupportGeneral(member) ? (requested === 'todas' ? null : requested) : 'duvidas';
+        const tickets = listOpenSupportTickets(data, guild.id, queue)
+          .filter(item => isSupportGeneral(member) || item.queue === 'duvidas')
+          .slice(0, 15);
+        const lines = tickets.map((item, index) =>
+          (index + 1) + '. **' + item.id + '** • ' + item.title + ' • <@' + item.userId + '> • ' +
+          (item.assignedTo ? 'com <@' + item.assignedTo + '>' : 'aguardando') + ' • ' + item.priority);
+        return await interaction.reply({
+          embeds: [embed('🎫 FILA DO SUPORTE', lines.length ? lines.join('\\n') : 'Nenhum ticket aberto nesta fila.')],
+          flags: MessageFlags.Ephemeral,
+          allowedMentions: { parse: [] }
+        });
+      }
+      const stats = summarizeSupportTickets(data, guild.id);
+      return await interaction.reply({
+        embeds: [embed('📊 INDICADORES DO SUPORTE',
+          'Tickets: **' + stats.total + '**\\nAbertos: **' + stats.open + '**\\nResolvidos: **' + stats.resolved +
+          '**\\nAguardando Suporte de Dúvidas: **' + stats.waitingDoubts + '**\\nAguardando Suporte Geral: **' + stats.waitingGeneral +
+          '**\\nEm atendimento: **' + stats.assigned + '**\\nPrioridade alta: **' + stats.high + '**\\nUrgentes: **' + stats.urgent + '**')],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    const supportCommands = ['suporte-assumir', 'suporte-escalar', 'suporte-resolver', 'suporte-reabrir', 'suporte-nota', 'suporte-prioridade', 'suporte-etiqueta', 'suporte-historico'];
     if (supportCommands.includes(command)) {
       const ticket = await getSupportTicketFromCurrentChannel(interaction);
       if (!ticket || ticket.guildId !== guild.id) {
@@ -4935,6 +4965,29 @@ client.on(Events.InteractionCreate, async interaction => {
             '**\nEm atendimento: **' + stats.assigned + '**\nPrioridade alta: **' + stats.high + '**\nUrgentes: **' + stats.urgent + '**')],
           flags: MessageFlags.Ephemeral
         });
+
+      if (command === 'suporte-etiqueta') {
+        const tag = interaction.options.getString('etiqueta', true);
+        addSupportTag(data, ticket.id, member.id, tag);
+        saveData();
+        return await interaction.reply({ content: '🏷️ Etiqueta **' + tag + '** adicionada ao ticket.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (command === 'suporte-historico') {
+        const history = (ticket.history || []).slice(-15).reverse();
+        const lines = history.map(item => {
+          const time = Date.parse(item.createdAt);
+          return '• **' + item.action + '** — ' + (item.actorId ? '<@' + item.actorId + '>' : 'Sistema') +
+            (item.details ? '\\n  ' + item.details : '') +
+            (Number.isFinite(time) ? ' • <t:' + Math.floor(time / 1000) + ':R>' : '');
+        });
+        return await interaction.reply({
+          embeds: [embed('📚 HISTÓRICO DO TICKET ' + ticket.id, lines.length ? lines.join('\\n') : 'Sem histórico disponível.')],
+          flags: MessageFlags.Ephemeral,
+          allowedMentions: { parse: [] }
+        });
+      }
+
       }
     }
 
