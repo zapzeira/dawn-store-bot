@@ -71,7 +71,8 @@ function defaultDb() {
       applicationResultsChannelId: null,
       doubtsChannelId: null,
       supportPanelMessageId: null,
-      supportGeneralRequests: []
+      supportGeneralRequests: [],
+      supportSlaMinutes: 60
     }
   };
 }
