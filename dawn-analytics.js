@@ -63,6 +63,10 @@ function summarizeStaffPerformance(db, members, sinceMs = 0) {
       completed: 0,
       claimed: 0,
       firstResponses: 0,
+      supportClaimed: 0,
+      supportResolved: 0,
+      supportEscalated: 0,
+      supportReopened: 0,
       friendChecks: 0,
       pixVerified: 0,
       cancelled: 0,
@@ -111,6 +115,18 @@ function summarizeStaffPerformance(db, members, sinceMs = 0) {
       case 'order_cancelled':
         item.cancelled += 1;
         break;
+      case 'support_ticket_claimed':
+        item.supportClaimed += 1;
+        break;
+      case 'support_ticket_resolved':
+        item.supportResolved += 1;
+        break;
+      case 'support_ticket_escalated':
+        item.supportEscalated += 1;
+        break;
+      case 'support_ticket_reopened':
+        item.supportReopened += 1;
+        break;
       default:
         break;
     }
@@ -146,6 +162,7 @@ function summarizeStaffPerformance(db, members, sinceMs = 0) {
   result.sort((a, b) =>
     b.completed - a.completed ||
     b.firstResponses - a.firstResponses ||
+    b.supportResolved - a.supportResolved ||
     (b.averageRating || 0) - (a.averageRating || 0) ||
     b.claimed - a.claimed ||
     a.name.localeCompare(b.name, 'pt-BR')
