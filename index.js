@@ -1692,7 +1692,7 @@ function formatStaffPerformance(members, metrics) {
     const rating = item.averageRating === null ? 'sem nota' : `${item.averageRating.toFixed(1)}/5 (${item.ratingCount})`;
     const response = item.averageResponseMinutes === null ? '—' : `${item.averageResponseMinutes.toFixed(0)} min`;
     const supportWork = (item.supportClaimed || 0) + (item.supportResolved || 0) + (item.supportEscalated || 0) + (item.supportReopened || 0);
-    const supportSummary = supportWork ? `, ${item.supportResolved || 0} suporte(s) resolvido(s), ${item.supportEscalated || 0} encaminhamento(s)` : '';
+    const supportSummary = supportWork ? `, ${item.supportClaimed || 0} atendimento(s) assumido(s), ${item.supportResolved || 0} resolvido(s), ${item.supportEscalated || 0} encaminhado(s)` : '';
     return `**${index + 1}.** <@${item.id}> (${item.role}) — ${item.completed} entrega(s), ${item.firstResponses} primeira(s) resposta(s)${supportSummary}, nota ${rating}, resposta média ${response}`;
   });
   return {
