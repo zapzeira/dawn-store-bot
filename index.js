@@ -119,15 +119,24 @@ const GIVEAWAY_CHECK_INTERVAL_MS = 30_000;
 const giveawayLocks = new Set();
 const ticketDeletionLocks = new Set();
 const STORE_BANNER_URL = process.env.STORE_BANNER_URL || '';
-let FRUIT_IMAGE_URLS = {};
+const DEFAULT_FRUIT_IMAGE_URLS = {
+  Control: 'https://cdn.dfg.com.br/itemimages/964325962-fruta-control-blox-fruits-Q17R.webp',
+  Gas: 'https://wikiassets.net/bloxfruits-3bec24/images/20b26681dda188c523cd23a73425e1d8.webp',
+  Spirit: 'https://www.game.guide/_next/image?q=75&url=%2Fblox-fruits%2FSpirit.png&w=1200',
+  Shadow: 'https://www.game.guide/wp-content/uploads/2024/01/Shadow-Value-Blox-Fruits.png',
+  Venom: 'https://www.thespike.gg/_next/image?q=75&url=https%3A%2F%2Fthespike-strapi-cms.s3.us-east-1.amazonaws.com%2Fvenom_4ac986f923.jpg&w=2048',
+  Tiger: 'https://res.ldrescdn.com/rms/ldplayer/process/img/0b9e86332bcc48f19f14bd3d6f5eb0701767167171.webp?x-oss-process=image%2Fformat%2Cwebp%2Fquality%2CQ_100%2Fresize%2Cw_1024',
+  Dragon: 'https://www.mobilegamer.com.br/wp-content/uploads/2025/03/dragon-fruit.webp',
+  Buddha: 'https://i.ebayimg.com/images/g/~L0AAOSwdv5lUoZt/s-l1600.jpg'
+};
+let FRUIT_IMAGE_URLS = { ...DEFAULT_FRUIT_IMAGE_URLS };
 try {
-  FRUIT_IMAGE_URLS = JSON.parse(process.env.FRUIT_IMAGES_JSON || '{}');
-  if (!FRUIT_IMAGE_URLS || typeof FRUIT_IMAGE_URLS !== 'object' || Array.isArray(FRUIT_IMAGE_URLS)) {
-    FRUIT_IMAGE_URLS = {};
+  const configuredFruitImages = JSON.parse(process.env.FRUIT_IMAGES_JSON || '{}');
+  if (configuredFruitImages && typeof configuredFruitImages === 'object' && !Array.isArray(configuredFruitImages)) {
+    FRUIT_IMAGE_URLS = { ...DEFAULT_FRUIT_IMAGE_URLS, ...configuredFruitImages };
   }
 } catch {
-  console.warn('⚠️ FRUIT_IMAGES_JSON inválido; imagens individuais serão ignoradas.');
-  FRUIT_IMAGE_URLS = {};
+  console.warn('⚠️ FRUIT_IMAGES_JSON inválido; usando as imagens padrão disponíveis.');
 }
 
 function isHttpUrl(value) {
