@@ -5592,7 +5592,7 @@ function appendEvidenceSnapshot(lines, label, snapshot) {
   }
   for (const item of snapshot.embeds || []) {
     lines.push('[EMBED] ' + (item.title || '') +
-      (item.description ? '\\n' + item.description : '') +
+      (item.description ? '\n' + item.description : '') +
       (item.url ? '\\n' + item.url : ''));
     for (const field of item.fields || []) {
       lines.push((field.name || 'Campo') + ': ' + (field.value || ''));
@@ -5650,7 +5650,7 @@ function buildTicketEvidenceTranscript(order, evidence) {
   lines.push('');
   lines.push('================ FIM DO REGISTRO ================');
   lines.push('Hash final: ' + evidence.finalHash);
-  return lines.join('\\n');
+  return lines.join('\n');
 }
 
 // Registra mensagens de tickets de venda antes das métricas de primeira resposta.
