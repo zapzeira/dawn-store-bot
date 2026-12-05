@@ -3167,7 +3167,7 @@ client.on(Events.InteractionCreate, async interaction => {
         '',
         '**15. Respeite a equipe e o processo de avaliação**',
         '— Siga as orientações dos atendentes e use os canais oficiais para dúvidas, reclamações ou avaliações. Discordâncias devem ser tratadas com respeito.'
-      ].join('\\n');
+      ].join('\n');
 
       const rulesEmbed = embed(
         '🎄 DAWN STORE | 15 REGRAS DA LOJA',
@@ -3190,7 +3190,7 @@ client.on(Events.InteractionCreate, async interaction => {
           '— A liderança avaliará a gravidade, o histórico e as provas. Casos graves podem receber punição imediata. A equipe deve agir com consistência e registrar as ocorrências.',
           '',
           'Dúvidas ou problemas? Utilize os canais oficiais da DAWN STORE.'
-        ].join('\\n'),
+        ].join('\n'),
         color
       );
 
