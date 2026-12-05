@@ -1319,6 +1319,7 @@ async function openSupportTicket(interaction) {
       : 'Você já possui um ticket de suporte aberto (' + existing.id + '). Peça à equipe para verificar o canal.' });
   }
   let channel = null;
+  let createdTicketId = null;
   try {
     const category = await ensureSupportCategory(interaction.guild);
     const username = norm(interaction.user.username).replace(/\\s+/g, '-').slice(0, 28) || 'cliente';
@@ -1337,6 +1338,7 @@ async function openSupportTicket(interaction) {
       description: interaction.fields.getTextInputValue('support-description'),
       robloxUsername: interaction.fields.getTextInputValue('support-roblox')
     });
+    createdTicketId = ticket.id;
     await applySupportTicketPermissions(interaction.guild, channel, ticket);
     saveData();
     const role = findRole(interaction.guild, 'support');
@@ -1355,6 +1357,8 @@ async function openSupportTicket(interaction) {
     });
     return await interaction.editReply({ content: '✅ Seu atendimento foi aberto: ' + channel + '\nProtocolo: **' + ticket.id + '**. A equipe de dúvidas foi notificada.' });
   } catch (error) {
+    if (createdTicketId) delete data.supportTickets[createdTicketId];
+    if (createdTicketId) saveData();
     if (channel) await channel.delete('Falha ao abrir ticket de suporte').catch(() => {});
     console.error('Falha ao abrir ticket de suporte:', error);
     return await interaction.editReply({ content: '❌ Não consegui abrir seu ticket. Confira os cargos e as permissões do bot. Detalhe: ' + String(error.message || error).slice(0, 250) });
