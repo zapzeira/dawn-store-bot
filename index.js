@@ -246,9 +246,12 @@ function saveData() {
 // Tabela de preços definida para as frutas do estoque da loja.
 // Atualiza os valores antigos dessas frutas; pedidos já abertos mantêm o preço salvo no pedido.
 let pricesChanged = false;
-for (const [fruit, price] of Object.entries(STORE_PRICES)) {
-  if (Number(data.prices[fruit]) !== price) {
-    data.prices[fruit] = price;
+for (const [fruit, defaultPrice] of Object.entries(STORE_PRICES)) {
+  const savedPrice = Number(data.prices?.[fruit]);
+  // A tabela fixa serve como valor inicial. Preços alterados por /preco-definir
+  // precisam continuar salvos após reiniciar o bot.
+  if (!Number.isFinite(savedPrice) || savedPrice <= 0) {
+    data.prices[fruit] = defaultPrice;
     pricesChanged = true;
   }
 }
@@ -2181,10 +2184,10 @@ const commands = [
       .setDescription('Nome da fruta')
       .setRequired(true)
     )
-    .addIntegerOption(o => o
+    .addNumberOption(o => o
       .setName('valor')
-      .setDescription('Preço em reais, de 1 a 1.000')
-      .setMinValue(1)
+      .setDescription('Preço em reais, de R$ 0,01 a R$ 1.000,00')
+      .setMinValue(0.01)
       .setMaxValue(MAX_FRUIT_PRICE)
       .setRequired(true)
     ),
@@ -3665,9 +3668,10 @@ client.on(Events.InteractionCreate, async interaction => {
         return await interaction.reply({ content: '⛔ Apenas supervisores podem alterar preços.', flags: MessageFlags.Ephemeral });
       }
       const info = fruitInfo(interaction.options.getString('fruta', true));
-      const value = interaction.options.getInteger('valor', true);
+      const requestedValue = interaction.options.getNumber('valor', true);
       if (!info) return await interaction.reply({ content: 'Fruta não encontrada no catálogo.', flags: MessageFlags.Ephemeral });
-      if (value < 1 || value > MAX_FRUIT_PRICE) return await interaction.reply({ content: `O preço precisa ficar entre R$ 1 e ${money(MAX_FRUIT_PRICE)}.`, flags: MessageFlags.Ephemeral });
+      if (!Number.isFinite(requestedValue) || requestedValue < 0.01 || requestedValue > MAX_FRUIT_PRICE) return await interaction.reply({ content: `O preço precisa ficar entre R$ 0,01 e ${money(MAX_FRUIT_PRICE)}.`, flags: MessageFlags.Ephemeral });
+      const value = Math.round(requestedValue * 100) / 100;
       if (info.fruit === 'Control' && value < 35) return await interaction.reply({ content: 'A Control precisa custar pelo menos R$ 35.', flags: MessageFlags.Ephemeral });
       const previousPrice = fruitPrice(info.fruit);
       data.prices[info.fruit] = value;
