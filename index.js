@@ -3022,7 +3022,16 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName("cupons")
-    .setDescription("Mostra cupons promocionais atualmente ativos")
+    .setDescription("Mostra cupons promocionais atualmente ativos"),
+
+  new SlashCommandBuilder()
+    .setName("ranking-vendas")
+    .setDescription("Supervisor: ranking de frutas e atendentes por período")
+    .addStringOption(o => o.setName("periodo").setDescription("Janela do relatório").addChoices(
+      { name: "Últimos 7 dias", value: "7d" },
+      { name: "Últimos 30 dias", value: "30d" },
+      { name: "Todo o histórico", value: "all" }
+    ).setRequired(true))
 ];
 
 // =========================================================
@@ -4879,6 +4888,58 @@ client.on(Events.InteractionCreate, async interaction => {
           `⏳ Na fila: **${queueOrders().length}**`
         )],
         flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === 'ranking-vendas') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({ content: '⛔ O ranking de vendas é restrito aos supervisores.', flags: MessageFlags.Ephemeral });
+      }
+      const period = interaction.options.getString('periodo', true);
+      const windowMs = period === '7d' ? 7 * 24 * 60 * 60 * 1000 : period === '30d' ? 30 * 24 * 60 * 60 * 1000 : null;
+      const cutoff = windowMs ? Date.now() - windowMs : 0;
+      const completed = Object.values(data.orders).filter(order => {
+        if (order.guildId !== guild.id || order.type !== 'trade' || order.status !== 'completed') return false;
+        const completedAt = Date.parse(order.completedAt || '');
+        return !windowMs || (Number.isFinite(completedAt) && completedAt >= cutoff);
+      });
+      const fruitSales = {};
+      const staffSales = {};
+      let revenue = 0;
+      for (const order of completed) {
+        revenue += Math.max(0, Number(order.price) || 0);
+        for (const item of orderStockItems(order)) {
+          if (!item?.fruit) continue;
+          fruitSales[item.fruit] = (fruitSales[item.fruit] || 0) + 1;
+        }
+        if (order.completedBy) {
+          staffSales[order.completedBy] ||= { count: 0, revenue: 0 };
+          staffSales[order.completedBy].count += 1;
+          staffSales[order.completedBy].revenue += Math.max(0, Number(order.price) || 0);
+        }
+      }
+      const topFruits = Object.entries(fruitSales)
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'))
+        .slice(0, 8)
+        .map(([fruit, count], index) => (index + 1) + '. ' + fruit + ' — ' + count + ' unidade(s)');
+      const topStaff = Object.entries(staffSales)
+        .sort((a, b) => b[1].revenue - a[1].revenue || b[1].count - a[1].count)
+        .slice(0, 5)
+        .map(([userId, stats], index) => (index + 1) + '. <@' + userId + '> — ' +
+          stats.count + ' pedido(s) • ' + money(stats.revenue));
+      const periodLabel = period === '7d' ? 'Últimos 7 dias' : period === '30d' ? 'Últimos 30 dias' : 'Todo o histórico';
+      const report = [
+        'Período: **' + periodLabel + '**',
+        '✅ **Trocas concluídas:** ' + completed.length,
+        '💰 **Receita registrada:** ' + money(revenue),
+        '🍈 **Frutas mais entregues**\\n' + (topFruits.length ? topFruits.join('\\n') : 'Sem vendas concluídas neste período.'),
+        '⭐ **Atendentes em destaque**\\n' + (topStaff.length ? topStaff.join('\\n') : 'Sem atendimentos concluídos neste período.'),
+        '_Somente pedidos concluídos entram no ranking. Cancelamentos e tickets de teste ficam de fora._'
+      ].join('\\n\\n');
+      return await interaction.reply({
+        embeds: [embed('🏆 DAWN STORE | RANKING DE VENDAS', report)],
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] }
       });
     }
 
