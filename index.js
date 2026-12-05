@@ -720,7 +720,7 @@ function buildOrderEmbed(order) {
       : `⏳ Aguardando desde <t:${Math.floor((Date.parse(order.createdAt || '') || Date.now()) / 1000)}:R>`, inline: true },
     { name: '🤝 Amizade Roblox', value: order.friendConfirmedAt ? '✅ Confirmada pela equipe' : '⏳ Aguardando solicitação e conferência', inline: true },
     { name: '💳 Pagamento Pix', value: order.pixPaidAt ? '✅ Conferido pela equipe' : order.pixIssuedAt ? '⏳ Aguardando pagamento e comprovante' : '⏳ Ainda não gerado', inline: true },
-    { name: '🔒 Privacidade', value: 'Somente você e a equipe autorizada podem ver este canal.' }
+    { name: '🔒 Privacidade', value: 'Canal privado para o cliente e a equipe autorizada. O bot não aplica criptografia ponta a ponta às mensagens; não envie senhas, códigos de verificação ou dados bancários.' }
   );
   const image = getFruitImage(stockItems.length === 1 ? stockItems[0].fruit : order.fruit);
   if (image) result.setThumbnail(image);
@@ -2388,7 +2388,7 @@ async function requestOrderClosure(guild, channel, member, actorId, order) {
 }
 
 async function handleOrderCloseButton(interaction) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  await interaction.deferReply();
   const orderId = interaction.customId.slice('order:close:'.length);
   const order = data.orders[orderId];
   const member = await interaction.guild.members.fetch(interaction.user.id);
@@ -2397,7 +2397,7 @@ async function handleOrderCloseButton(interaction) {
 }
 
 async function handleOrderDeleteDecision(interaction) {
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  await interaction.deferReply();
   const [, , decision, orderId] = interaction.customId.split(':');
   const order = data.orders[orderId];
   if (!order || order.channelId !== interaction.channelId || order.guildId !== interaction.guildId) {
@@ -2837,7 +2837,7 @@ const commands = [
 
 async function handlePixButton(interaction) {
   const [, action, orderId] = interaction.customId.split(':');
-  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  await interaction.deferReply();
   const member = await interaction.guild.members.fetch(interaction.user.id);
   const order = data.orders[orderId];
   if (!order || order.channelId !== interaction.channelId || order.status !== 'open') {
@@ -2983,9 +2983,7 @@ async function handleOrderButton(interaction) {
 
   try {
     // Responde logo, para o botão não expirar enquanto o bot trabalha.
-    await interaction.deferReply({
-      flags: MessageFlags.Ephemeral
-    });
+    await interaction.deferReply();
 
     const member = await interaction.guild.members.fetch(
       interaction.user.id
@@ -4704,13 +4702,11 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!order) {
         return await interaction.reply({
           content: '❌ Use /fechar-ticket dentro de um ticket de pedido aberto da DAWN STORE.',
-          flags: MessageFlags.Ephemeral
-        });
+          });
       }
       const result = await requestOrderClosure(guild, interaction.channel, member, interaction.user.id, order);
       return await interaction.reply({
         content: result.message,
-        flags: MessageFlags.Ephemeral
       });
     }
 
