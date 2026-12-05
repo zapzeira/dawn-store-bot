@@ -157,12 +157,6 @@ function migrate(raw) {
     changes.push('Shadow da Conta 1 ajustada para 2');
   }
 
-  // Corrige apenas o preço antigo de Control se ainda estiver em R$35.
-  if (Number(db.prices.Control) === 35) {
-    delete db.prices.Control;
-    changes.push('preço antigo de Control removido para nova definição');
-  }
-
   const settingDefaults = defaults.settings;
 
   for (const [key, value] of Object.entries(settingDefaults)) {
