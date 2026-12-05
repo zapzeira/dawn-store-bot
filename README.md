@@ -47,6 +47,10 @@ O bot pode registrar mensagens de tickets de venda para auditoria da STAFF. O co
 2. Coloque o resultado na variável `TICKET_EVIDENCE_KEY` do arquivo `.env` (ou nos segredos de ambiente do Codespaces).
 3. Nunca compartilhe essa chave nem a envie ao GitHub. Faça uma cópia segura dela: sem a chave, os registros antigos não poderão ser descriptografados.
 4. Atualize e reinicie o bot. O aviso do ticket informa quando a gravação criptografada está ativa.
+5. No Developer Portal, confirme **Bot → Privileged Gateway Intents → Message Content Intent**. O código já solicita essa intenção; sem a autorização do Discord, o conteúdo das mensagens pode chegar vazio.
+6. Faça backup de `ticket-evidence.jsonl` e da chave em locais seguros e separados. Não perca a chave: os registros antigos não poderão ser abertos com uma chave nova.
+
+A criptografia é **em repouso no arquivo local do bot**; não transforma as mensagens do Discord em conversas com criptografia ponta a ponta. O cliente e a equipe continuam vendo as mensagens normalmente dentro do ticket.
 
 ### Uso pela STAFF
 Use `/evidencia-ticket pedido:ID_DO_PEDIDO`. O bot valida a cadeia criptográfica e entrega o arquivo de histórico somente ao funcionário que executou o comando, em uma resposta privada.
