@@ -4755,7 +4755,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!order.friendConfirmedAt) return await interaction.reply({ content: 'Primeiro confira a solicitação de amizade Roblox e clique em “Confirmar amizade”.', flags: MessageFlags.Ephemeral });
       if (order.pixIssuedAt) return await interaction.reply({ content: 'Já existe uma cobrança Pix emitida para este pedido. Confira a mensagem anterior para evitar pagamento duplicado.', flags: MessageFlags.Ephemeral });
       if (order.pixPaidAt) return await interaction.reply({ content: 'O pagamento deste pedido já foi conferido.', flags: MessageFlags.Ephemeral });
-      if (!process.env.PIX_KEY || !String(process.env.PIX_HOLDER || '').trim()) return await interaction.reply({ content: 'Os dados Pix estão incompletos. O dono deve preencher PIX_KEY e PIX_HOLDER no .env do bot.', flags: MessageFlags.Ephemeral });
+      if (!process.env.PIX_KEY || !String(process.env.PIX_HOLDER || '').trim() || !String(process.env.PIX_MERCHANT_CITY || '').trim()) return await interaction.reply({ content: 'Os dados Pix estão incompletos. Configure PIX_KEY, PIX_HOLDER e PIX_MERCHANT_CITY no .env do bot.', flags: MessageFlags.Ephemeral });
       const price = Number.isFinite(Number(order.price)) && Number(order.price) > 0
         ? Number(order.price)
         : fruitPrice(order.fruit);
