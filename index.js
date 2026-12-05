@@ -1799,7 +1799,14 @@ async function handleApplicationButton(interaction) {
 
 async function deliverApplicationToReviewChannel(interaction, session) {
   await interaction.guild.channels.fetch().catch(() => null);
-  const destination = findTextChannelByName(interaction.guild, 'analise formularios');
+  const savedChannelId = data.settings?.applicationResultsChannelId;
+  let destination = savedChannelId
+    ? interaction.guild.channels.cache.get(savedChannelId)
+      || await interaction.guild.channels.fetch(savedChannelId).catch(() => null)
+    : null;
+  if (!destination || destination.type !== ChannelType.GuildText) {
+    destination = findTextChannelByName(interaction.guild, 'analise formularios');
+  }
   if (!destination) {
     const retry = new ButtonBuilder()
       .setCustomId('application:retry')
@@ -1814,6 +1821,10 @@ async function deliverApplicationToReviewChannel(interaction, session) {
 
   try {
     await secureApplicationResultsChannel(interaction.guild, destination);
+    if (data.settings.applicationResultsChannelId !== destination.id) {
+      data.settings.applicationResultsChannelId = destination.id;
+      saveData();
+    }
   } catch (error) {
     const retry = new ButtonBuilder()
       .setCustomId('application:retry')
@@ -1947,11 +1958,18 @@ async function handleOrderCloseButton(interaction) {
   order.closeRequestedBy = interaction.user.id;
   order.closeRequestedAt = new Date().toISOString();
   saveData();
-  await interaction.channel.send({
-    content: `🔒 <@${order.userId}>, o atendimento foi encerrado por <@${interaction.user.id}>.\n\n**Deseja excluir este ticket?** Somente você pode escolher:`,
-    components: [buildCloseDecisionRow(orderId)],
-    allowedMentions: { users: [order.userId, interaction.user.id] }
-  });
+  try {
+    await interaction.channel.send({
+      content: `🔒 <@${order.userId}>, o atendimento foi encerrado por <@${interaction.user.id}>.\n\n**Deseja excluir este ticket?** Somente você pode escolher:`,
+      components: [buildCloseDecisionRow(orderId)],
+      allowedMentions: { users: [order.userId, interaction.user.id] }
+    });
+  } catch (error) {
+    order.closeRequestedBy = null;
+    order.closeRequestedAt = null;
+    saveData();
+    throw error;
+  }
   return await interaction.editReply('✅ Encerramento solicitado. Agora o cliente precisa escolher Sim ou Não.');
 }
 
@@ -2040,6 +2058,11 @@ async function processDueTicketClosures(bot) {
       const channel = guild.channels.cache.get(order.channelId)
         || await guild.channels.fetch(order.channelId).catch(() => null);
       if (!channel) {
+        // Se o bot estava offline quando o canal foi apagado, ainda assim
+        // libera uma reserva aberta para não deixar estoque preso.
+        if (order.status === 'open') {
+          releaseOrder(order.id, 'canal já não existe após a exclusão confirmada', 'sistema');
+        }
         order.deleteScheduledAt = null;
         order.deletedAt = new Date().toISOString();
         saveData();
@@ -3052,6 +3075,8 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!panelChannel || !destination) return await interaction.reply({ content: '❌ Preciso encontrar ❄️・fazer-formulário e ❄️・analise-formularios. Confira os nomes dos canais.', flags: MessageFlags.Ephemeral });
       try {
         await secureApplicationResultsChannel(guild, destination);
+        data.settings.applicationResultsChannelId = destination.id;
+        saveData();
       } catch (error) {
         return await interaction.reply({ content: `🔒 Não consegui preparar o canal de resultados: ${error.message}`, flags: MessageFlags.Ephemeral });
       }
