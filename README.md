@@ -81,3 +81,42 @@ O bot gera QR Code Pix e código copia e cola com os dados configurados no `.env
 - `.env`, `store-data.json` e dados de tickets não devem ser publicados.
 - O atualizador não altera estoque, pedidos, contas Roblox ou preços.
 - Históricos e relatórios só refletem eventos registrados pelo bot.
+
+## Central de dúvidas e trilha de suporte
+
+O canal público **🎄・dúvidas** funciona como entrada da central: o cliente consulta o painel e abre um ticket privado com formulário. Não é uma conversa pública de suporte. A categoria **💬 | SUPORTE** mantém os tickets separados dos pedidos de compra.
+
+### Trilhas independentes
+
+- **Moderação:** Recruta → Moderador → Supervisores e cargos superiores.
+- **Suporte:** Suporte de Dúvidas → Suporte Geral (coordenação e casos complexos).
+
+A equipe de suporte não é promovida automaticamente para Moderador. A liderança escolhe a trilha com `/staff-trilha`, podendo definir Recruta, Moderador, Suporte de Dúvidas, Suporte Geral ou remover os cargos da trilha. A equipe de Suporte de Dúvidas não vê tickets que já foram escalados para Suporte Geral; a equipe geral e a liderança têm acesso.
+
+### Ativação no Discord
+
+1. Atualize o repositório e reinicie o bot.
+2. Use `/configurar-duvidas canal:#🎄・dúvidas` para definir o canal público e deixá-lo somente leitura.
+3. Use `/duvidas-painel` para publicar o painel com o botão **Abrir ticket de dúvida**. Se preferir, passe o canal no comando.
+4. Confirme que o bot tem **Gerenciar Canais**, **Ver Canal**, **Enviar Mensagens**, **Inserir Links** e **Gerenciar Cargos**; o cargo do bot deve ficar acima de Suporte de Dúvidas e Suporte Geral.
+
+### Comandos novos
+
+| Comando | Função |
+|---|---|
+| `/configurar-duvidas` | Define e protege o canal público |
+| `/duvidas-painel` | Publica ou atualiza o painel |
+| `/staff-trilha` | Define a trilha de cada funcionário |
+| `/suporte-assumir` | Assume o atendimento atual |
+| `/suporte-escalar` | Encaminha um caso ao Suporte Geral |
+| `/suporte-resolver` | Resolve o atendimento e bloqueia novas mensagens do cliente |
+| `/suporte-reabrir` | Reabre um atendimento resolvido |
+| `/suporte-nota` | Salva uma nota interna que não aparece ao cliente |
+| `/suporte-prioridade` | Define prioridade normal, alta ou urgente |
+| `/suporte-fila` | Consulta a fila permitida ao cargo |
+| `/suporte-status` | Mostra indicadores gerais ao Suporte Geral e liderança |
+| `/evidencia-ticket` | Exporta a conversa validada, também para tickets de dúvidas |
+
+Os tickets possuem protocolo, assunto, descrição, usuário Roblox opcional, responsável, prioridade, fila, status e histórico de ações. O cliente só pode manter um ticket de suporte aberto por vez. O encerramento não apaga o histórico do banco; o botão permite reabrir o atendimento.
+
+As notas internas ficam no banco de dados local e não são enviadas para o canal do cliente. O sistema mantém o histórico de ações e registra o texto das mensagens no arquivo criptografado de evidências, quando `TICKET_EVIDENCE_KEY` está configurada. A criptografia em repouso e suas limitações estão descritas na seção **Evidências criptografadas dos tickets**.
