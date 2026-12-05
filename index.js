@@ -1063,7 +1063,7 @@ function recordAudit(guild, action, actorId, details, options = {}) {
   return entry;
 }
 
-async function configureStaffOnlyChannel(guild, channel, purpose = 'registros internos da equipe') {
+async function configureStaffOnlyChannel(guild, channel, purpose = 'registros internos da equipe', roleKeys = Object.keys(ROLE_ALIASES)) {
   if (!channel || channel.type !== ChannelType.GuildText) {
     throw new Error('Selecione um canal de texto do servidor.');
   }
@@ -1075,8 +1075,9 @@ async function configureStaffOnlyChannel(guild, channel, purpose = 'registros in
     throw new Error('O bot precisa da permissão Gerenciar Canais para tornar este canal privado para a equipe.');
   }
 
-  // Todos os cargos oficiais da equipe podem consultar e conversar no canal.
-  const staffRoles = Object.keys(ROLE_ALIASES)
+  // A lista de cargos permitidos depende do canal: funcionamento usa toda a STAFF;
+  // entregas usa somente Moderadores, Supervisores (SPV comum) e Recrutas.
+  const staffRoles = [...new Set(roleKeys)]
     .map(key => findRole(guild, key))
     .filter(Boolean);
 
@@ -3020,7 +3021,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName('configurar-entregas')
-    .setDescription('Define o canal interno de entregas concluídas para a STAFF')
+    .setDescription('Define o canal de entregas para Moderadores, SPV comum e Recrutas')
     .addChannelOption(o => o.setName('canal').setDescription('Canal privado de entregas concluídas para a equipe').addChannelTypes(ChannelType.GuildText).setRequired(true)),
 
   new SlashCommandBuilder()
@@ -3720,9 +3721,9 @@ client.once(Events.ClientReady, async bot => {
   const configuredGuild = bot.guilds.cache.get(GUILD_ID)
     || await bot.guilds.fetch(GUILD_ID).catch(() => null);
   if (configuredGuild) {
-    for (const [channelId, purpose] of [
-      [data.settings?.performanceChannelId, 'funcionamento da loja'],
-      [data.settings?.deliveryChannelId, 'entregas concluídas']
+    for (const [channelId, purpose, roleKeys] of [
+      [data.settings?.performanceChannelId, 'funcionamento da loja', Object.keys(ROLE_ALIASES)],
+      [data.settings?.deliveryChannelId, 'entregas concluídas', ['moderators', 'supervisors', 'recruit']]
     ]) {
       if (!channelId) continue;
       const channel = configuredGuild.channels.cache.get(channelId)
@@ -3732,7 +3733,7 @@ client.once(Events.ClientReady, async bot => {
         continue;
       }
       try {
-        await configureStaffOnlyChannel(configuredGuild, channel, purpose);
+        await configureStaffOnlyChannel(configuredGuild, channel, purpose, roleKeys);
         console.log(`🔒 Canal de ${purpose} atualizado para acesso exclusivo da STAFF: #${channel.name}`);
       } catch (error) {
         console.error(`Falha ao restringir o canal de ${purpose} à STAFF:`, error.message);
@@ -4905,14 +4906,14 @@ client.on(Events.InteractionCreate, async interaction => {
         return await interaction.reply({ content: '❌ O canal de entregas precisa ser diferente do canal de funcionamento.', flags: MessageFlags.Ephemeral });
       }
       try {
-        await configureStaffOnlyChannel(guild, channel, 'entregas concluídas');
+        await configureStaffOnlyChannel(guild, channel, 'entregas concluídas', ['moderators', 'supervisors', 'recruit']);
       } catch (error) {
         return await interaction.reply({ content: `❌ Não consegui restringir o canal à equipe: ${error.message}`, flags: MessageFlags.Ephemeral });
       }
       data.settings.deliveryChannelId = channel.id;
       saveData();
       recordAudit(guild, 'delivery_channel_set', interaction.user.id, `Canal interno de entregas configurado: #${channel.name}.`);
-      return await interaction.reply({ content: `${channel} agora é **privado para a STAFF**. Somente os cargos oficiais da equipe, o dono e o bot podem ver o canal. Ele receberá mensagens apenas quando a troca for confirmada como entregue ao cliente.`, flags: MessageFlags.Ephemeral });
+      return await interaction.reply({ content: `${channel} agora está liberado somente para **Moderadores, Supervisores (SPV comum) e Recrutas**, além do dono do servidor e do bot. Ele receberá mensagens apenas quando a troca for confirmada como entregue ao cliente.`, flags: MessageFlags.Ephemeral });
     }
 
     if (command === 'configurar-comunidade') {
