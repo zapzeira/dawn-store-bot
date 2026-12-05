@@ -4844,7 +4844,7 @@ client.on(Events.InteractionCreate, async interaction => {
         (index + 1) + '. <@' + item.userId + '> • **' + item.id + '**\n' +
         (item.reason || 'Sem justificativa') + ' • <t:' + Math.floor(Date.parse(item.createdAt) / 1000) + ':R>');
       return await interaction.reply({
-        embeds: [embed('📨 SOLICITAÇÕES PARA SUPORTE GERAL', lines.length ? lines.join('\n\n') : 'Não há solicitações pendentes.')],
+        embeds: [embed('📨 SOLICITAÇÕES PARA SUPORTE GERAL', lines.length ? lines.join('\n\n').slice(0, 3900) : 'Não há solicitações pendentes.')],
         flags: MessageFlags.Ephemeral,
         allowedMentions: { parse: [] }
       });
@@ -4901,7 +4901,7 @@ client.on(Events.InteractionCreate, async interaction => {
           .slice(0, 15);
         const lines = tickets.map((item, index) =>
           (index + 1) + '. **' + item.id + '** • ' + item.title + ' • <@' + item.userId + '> • ' +
-          (item.assignedTo ? 'com <@' + item.assignedTo + '>' : 'aguardando') + ' • ' + item.priority);
+          (item.assignedTo ? 'com <@' + item.assignedTo + '>' : 'aguardando') + ' • ' + item.priority + ' • ' + (item.channelId ? '<#' + item.channelId + '>' : 'sem canal'));
         return await interaction.reply({
           embeds: [embed('🎫 FILA DO SUPORTE', lines.length ? lines.join('\n') : 'Nenhum ticket aberto nesta fila.')],
           flags: MessageFlags.Ephemeral,
@@ -5015,7 +5015,7 @@ client.on(Events.InteractionCreate, async interaction => {
             (Number.isFinite(time) ? ' • <t:' + Math.floor(time / 1000) + ':R>' : '');
         });
         return await interaction.reply({
-          embeds: [embed('📚 HISTÓRICO DO TICKET ' + ticket.id, lines.length ? lines.join('\n') : 'Sem histórico disponível.')],
+          embeds: [embed('📚 HISTÓRICO DO TICKET ' + ticket.id, lines.length ? lines.join('\n').slice(0, 3900) : 'Sem histórico disponível.')],
           flags: MessageFlags.Ephemeral,
           allowedMentions: { parse: [] }
         });
