@@ -1710,9 +1710,11 @@ function applicationTicketOverwrites(guild, userId, leadershipRoles) {
     PermissionFlagsBits.AttachFiles,
     PermissionFlagsBits.EmbedLinks
   ];
+  const ownerRole = findRole(guild, "owner");
   const entries = [
     { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
     ...leadershipRoles.map(role => ({ id: role.id, allow })),
+    ...(ownerRole ? [{ id: ownerRole.id, allow }] : []),
     {
       id: userId,
       allow: [
@@ -1745,8 +1747,6 @@ async function ensureApplicationCategory(guild, leadershipRoles) {
     channel.type === ChannelType.GuildCategory &&
     norm(channel.name) === norm(categoryName)
   );
-  if (category) return category;
-
   const staffAllow = [
     PermissionFlagsBits.ViewChannel,
     PermissionFlagsBits.SendMessages,
@@ -1754,20 +1754,30 @@ async function ensureApplicationCategory(guild, leadershipRoles) {
     PermissionFlagsBits.AttachFiles,
     PermissionFlagsBits.EmbedLinks
   ];
+  const ownerRole = findRole(guild, "owner");
   const overwrites = [
     { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
     ...leadershipRoles.map(role => ({ id: role.id, allow: staffAllow })),
+    ...(ownerRole ? [{ id: ownerRole.id, allow: staffAllow }] : []),
     { id: guild.ownerId, allow: staffAllow },
     {
       id: client.user.id,
       allow: [...staffAllow, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages]
     }
   ];
-  return await guild.channels.create({
-    name: categoryName,
-    type: ChannelType.GuildCategory,
-    permissionOverwrites: [...new Map(overwrites.map(entry => [entry.id, entry])).values()]
-  });
+  if (!category) {
+    category = await guild.channels.create({
+      name: categoryName,
+      type: ChannelType.GuildCategory,
+      permissionOverwrites: [...new Map(overwrites.map(entry => [entry.id, entry])).values()]
+    });
+  } else {
+    await category.permissionOverwrites.set(
+      [...new Map(overwrites.map(entry => [entry.id, entry])).values()],
+      "DAWN STORE: manter a categoria de candidaturas privada para a liderança"
+    );
+  }
+  return category;
 }
 
 function buildApplicationQuestionEmbeds() {
@@ -4112,8 +4122,8 @@ client.on(Events.InteractionCreate, async interaction => {
   }
 });
 
-// Registra somente o primeiro atendimento de cada ticket; não lê nem armazena
-// conteúdo de mensagens privadas do cliente.
+// Tickets de candidatura: registra as respostas do candidato no canal privado.
+// Tickets de venda: mede somente a primeira resposta da equipe.
 client.on(Events.MessageCreate, async message => {
   try {
     if (!message.guild || message.author.bot) return;
