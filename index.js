@@ -4665,6 +4665,171 @@ client.on(Events.InteractionCreate, async interaction => {
       });
     }
 
+
+    if (command === 'staff-trilha') {
+      const targetUser = interaction.options.getUser('membro', true);
+      const target = await guild.members.fetch(targetUser.id).catch(() => null);
+      if (!target) return await interaction.reply({ content: 'Membro não encontrado.', flags: MessageFlags.Ephemeral });
+      const track = interaction.options.getString('trilha', true);
+      const result = await changeStaffTrack(member, target, track);
+      return await interaction.reply({ content: result.message, flags: MessageFlags.Ephemeral, allowedMentions: { users: [target.id] } });
+    }
+
+    if (command === 'configurar-duvidas') {
+      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Somente supervisores autorizados podem configurar o canal de dúvidas.', flags: MessageFlags.Ephemeral });
+      const channel = interaction.options.getChannel('canal', true);
+      try {
+        await configurePublicReadOnlyChannel(guild, channel, 'entrada pública de dúvidas');
+      } catch (error) {
+        return await interaction.reply({ content: '❌ Não consegui configurar o canal: ' + error.message, flags: MessageFlags.Ephemeral });
+      }
+      data.settings.doubtsChannelId = channel.id;
+      saveData();
+      recordAudit(guild, 'doubts_channel_set', interaction.user.id, 'Canal público de dúvidas configurado: #' + channel.name + '.');
+      return await interaction.reply({ content: channel + ' configurado como canal público de leitura. Os clientes vão abrir tickets privados pelo painel.', flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'duvidas-painel') {
+      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Somente supervisores autorizados podem publicar o painel de dúvidas.', flags: MessageFlags.Ephemeral });
+      const channel = interaction.options.getChannel('canal') ||
+        (data.settings.doubtsChannelId ? guild.channels.cache.get(data.settings.doubtsChannelId) : null) ||
+        findTextChannelByName(guild, 'duvidas');
+      if (!channel?.isTextBased()) return await interaction.reply({ content: '❌ Configure o canal com /configurar-duvidas ou escolha um canal válido.', flags: MessageFlags.Ephemeral });
+      try {
+        await configurePublicReadOnlyChannel(guild, channel, 'entrada pública de dúvidas');
+      } catch (error) {
+        return await interaction.reply({ content: '❌ ' + error.message, flags: MessageFlags.Ephemeral });
+      }
+      const panelEmbed = embed('🎄 DAWN STORE | CENTRAL DE DÚVIDAS',
+        'Precisa de ajuda? Abra um atendimento privado com nossa equipe.\n\n' +
+        '🎫 **Suporte de Dúvidas:** responde perguntas comuns sobre compras, pedidos, pagamento e funcionamento.\n' +
+        '🎧 **Suporte Geral:** coordena a equipe e assume casos complexos encaminhados pela primeira equipe.\n\n' +
+        '🔒 O atendimento fica visível somente para você, a equipe responsável e a liderança. Nunca envie senhas, códigos de verificação ou dados bancários.',
+        0xB93838);
+      const row = new ActionRowBuilder().addComponents(
+        new ButtonBuilder().setCustomId('support:open').setLabel('Abrir ticket de dúvida').setEmoji('🎫').setStyle(ButtonStyle.Primary)
+      );
+      const recent = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+      const oldPanel = recent?.find(message => message.author.id === client.user.id &&
+        message.embeds.some(item => item.title === '🎄 DAWN STORE | CENTRAL DE DÚVIDAS'));
+      const panel = oldPanel
+        ? await oldPanel.edit({ embeds: [panelEmbed], components: [row] })
+        : await channel.send({ embeds: [panelEmbed], components: [row], allowedMentions: { parse: [] } });
+      data.settings.doubtsChannelId = channel.id;
+      data.settings.supportPanelMessageId = panel.id;
+      saveData();
+      recordAudit(guild, 'support_panel_published', interaction.user.id, 'Painel de dúvidas publicado em #' + channel.name + '.');
+      return await interaction.reply({ content: '✅ Painel de dúvidas publicado/atualizado em ' + channel + '.', flags: MessageFlags.Ephemeral });
+    }
+
+    const supportCommands = ['suporte-assumir', 'suporte-escalar', 'suporte-resolver', 'suporte-reabrir', 'suporte-nota', 'suporte-prioridade', 'suporte-fila', 'suporte-status'];
+    if (supportCommands.includes(command)) {
+      const ticket = await getSupportTicketFromCurrentChannel(interaction);
+      if (!ticket || ticket.guildId !== guild.id) {
+        return await interaction.reply({ content: 'Use este comando dentro de um ticket de suporte da DAWN STORE.', flags: MessageFlags.Ephemeral });
+      }
+      if (!member || !isSupportStaff(member)) {
+        return await interaction.reply({ content: '⛔ Este comando é exclusivo da equipe de suporte.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (command === 'suporte-assumir') {
+        if (ticket.queue === 'geral' && !isSupportGeneral(member)) return await interaction.reply({ content: 'Este ticket já está com o Suporte Geral.', flags: MessageFlags.Ephemeral });
+        if (ticket.assignedTo && ticket.assignedTo !== member.id && !isSupportGeneral(member)) return await interaction.reply({ content: 'O ticket já está com <@' + ticket.assignedTo + '>.', flags: MessageFlags.Ephemeral });
+        assignSupportTicket(data, ticket.id, member.id, staffRoleLabel(member));
+        saveData();
+        await updateSupportTicketMessage(guild, ticket);
+        recordAudit(guild, 'support_ticket_claimed', member.id, 'Ticket de suporte ' + ticket.id + ' assumido.', { targetId: ticket.userId, meta: { ticketId: ticket.id } });
+        return await interaction.reply({ content: '✅ Você assumiu o ticket **' + ticket.id + '**.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (command === 'suporte-escalar') {
+        const doubtsRole = findRole(guild, 'support');
+        if (!isSupportGeneral(member) && (!doubtsRole || !member.roles.cache.has(doubtsRole.id))) return await interaction.reply({ content: 'Somente Suporte de Dúvidas ou Suporte Geral pode encaminhar um caso.', flags: MessageFlags.Ephemeral });
+        if (ticket.queue === 'geral') return await interaction.reply({ content: 'Este ticket já está na fila do Suporte Geral.', flags: MessageFlags.Ephemeral });
+        const reason = interaction.options.getString('motivo') || 'Encaminhado para análise superior.';
+        escalateSupportTicket(data, ticket.id, member.id, reason);
+        await applySupportTicketPermissions(guild, interaction.channel, ticket);
+        saveData();
+        await updateSupportTicketMessage(guild, ticket);
+        const generalRole = findRole(guild, 'supportGeneral');
+        await interaction.channel.send({
+          content: '⬆️ Ticket encaminhado ao **Suporte Geral**. ' + (generalRole ? '<@&' + generalRole.id + '>' : '') + '\n**Motivo:** ' + reason,
+          allowedMentions: { roles: generalRole ? [generalRole.id] : [] }
+        });
+        return await interaction.reply({ content: '✅ Encaminhado para o Suporte Geral.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (command === 'suporte-resolver') {
+        if (ticket.queue === 'geral' && !isSupportGeneral(member)) return await interaction.reply({ content: 'Somente o Suporte Geral pode resolver um caso já escalado.', flags: MessageFlags.Ephemeral });
+        if (ticket.assignedTo && ticket.assignedTo !== member.id && !isSupportGeneral(member)) return await interaction.reply({ content: 'O ticket está sob responsabilidade de <@' + ticket.assignedTo + '>.', flags: MessageFlags.Ephemeral });
+        const resolution = interaction.options.getString('resolucao') || 'Atendimento resolvido pela equipe.';
+        resolveSupportTicket(data, ticket.id, member.id, resolution);
+        await applySupportTicketPermissions(guild, interaction.channel, ticket);
+        await interaction.channel.setName(('resolvido-' + interaction.channel.name).slice(0, 95)).catch(() => {});
+        saveData();
+        await updateSupportTicketMessage(guild, ticket);
+        await interaction.channel.send({ content: '✅ Atendimento marcado como resolvido. O cliente pode reabrir pelo botão se ainda precisar de ajuda.', allowedMentions: { parse: [] } });
+        recordAudit(guild, 'support_ticket_resolved', member.id, 'Ticket ' + ticket.id + ' resolvido.', { targetId: ticket.userId, meta: { ticketId: ticket.id } });
+        return await interaction.reply({ content: '✅ Ticket resolvido.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (command === 'suporte-reabrir') {
+        const reason = interaction.options.getString('motivo') || 'Reaberto pela equipe.';
+        reopenSupportTicket(data, ticket.id, member.id, reason);
+        await applySupportTicketPermissions(guild, interaction.channel, ticket);
+        await interaction.channel.setName(('duvida-' + norm(ticket.username).replace(/\\s+/g, '-')).slice(0, 95)).catch(() => {});
+        saveData();
+        await updateSupportTicketMessage(guild, ticket);
+        return await interaction.reply({ content: '↩️ Ticket reaberto. Motivo: ' + reason, flags: MessageFlags.Ephemeral });
+      }
+
+      if (command === 'suporte-nota') {
+        if (!isSupportGeneral(member)) return await interaction.reply({ content: '⛔ Notas internas são exclusivas do Suporte Geral e da liderança.', flags: MessageFlags.Ephemeral });
+        const note = interaction.options.getString('nota', true);
+        addSupportNote(data, ticket.id, member.id, note);
+        saveData();
+        recordAudit(guild, 'support_internal_note', member.id, 'Nota interna adicionada ao ticket ' + ticket.id + '.', { targetId: ticket.userId, meta: { ticketId: ticket.id } });
+        return await interaction.reply({ content: '🔐 Nota salva no banco interno. Ela não foi publicada no canal do cliente.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (command === 'suporte-prioridade') {
+        if (!isSupportGeneral(member)) return await interaction.reply({ content: '⛔ Apenas Suporte Geral e liderança podem alterar prioridades.', flags: MessageFlags.Ephemeral });
+        const priority = interaction.options.getString('prioridade', true);
+        setSupportPriority(data, ticket.id, member.id, priority);
+        saveData();
+        await updateSupportTicketMessage(guild, ticket);
+        return await interaction.reply({ content: '✅ Prioridade alterada para **' + priority + '**.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (command === 'suporte-fila') {
+        const requested = interaction.options.getString('equipe') || 'todas';
+        const queue = isSupportGeneral(member) ? (requested === 'todas' ? null : requested) : 'duvidas';
+        const tickets = listOpenSupportTickets(data, guild.id, queue)
+          .filter(item => isSupportGeneral(member) || item.queue === 'duvidas')
+          .slice(0, 15);
+        const lines = tickets.map((item, index) =>
+          (index + 1) + '. **' + item.id + '** • ' + item.title + ' • <@' + item.userId + '> • ' +
+          (item.assignedTo ? 'com <@' + item.assignedTo + '>' : 'aguardando') + ' • ' + item.priority);
+        return await interaction.reply({
+          embeds: [embed('🎫 FILA DO SUPORTE', lines.length ? lines.join('\n') : 'Nenhum ticket aberto nesta fila.')],
+          flags: MessageFlags.Ephemeral,
+          allowedMentions: { parse: [] }
+        });
+      }
+
+      if (command === 'suporte-status') {
+        if (!isSupportGeneral(member)) return await interaction.reply({ content: '⛔ Indicadores gerais são exclusivos do Suporte Geral e liderança.', flags: MessageFlags.Ephemeral });
+        const stats = summarizeSupportTickets(data, guild.id);
+        return await interaction.reply({
+          embeds: [embed('📊 INDICADORES DO SUPORTE',
+            'Tickets: **' + stats.total + '**\nAbertos: **' + stats.open + '**\nResolvidos: **' + stats.resolved +
+            '**\nAguardando Suporte de Dúvidas: **' + stats.waitingDoubts + '**\nAguardando Suporte Geral: **' + stats.waitingGeneral +
+            '**\nEm atendimento: **' + stats.assigned + '**\nPrioridade alta: **' + stats.high + '**\nUrgentes: **' + stats.urgent + '**')],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+    }
+
     // PING
 
     if (command === 'ping') {
