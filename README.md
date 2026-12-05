@@ -119,6 +119,7 @@ A equipe de suporte não é promovida automaticamente para Moderador. A lideran�
 | `/suporte-historico` | Exibe as últimas ações do ticket |
 | `/suporte-pedir-geral` | Permite que alguém do Suporte de Dúvidas peça voluntariamente a mudança |
 | `/suporte-solicitacoes` | Lista pedidos pendentes para a equipe geral/liderança |
+| `/suporte-aprovar-geral` | Aprova a mudança voluntária para Suporte Geral |
 | `/suporte-recusar-geral` | Registra a recusa de uma solicitação, mantendo a pessoa na trilha atual |
 | `/evidencia-ticket` | Exporta a conversa validada, também para tickets de dúvidas |
 
