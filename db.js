@@ -65,7 +65,8 @@ function defaultDb() {
       performanceChannelId: null,
       communityChannelId: null,
       newStockChannelId: null,
-      themeMode: 'auto'
+      themeMode: 'auto',
+      applicationResultsChannelId: null
     }
   };
 }
