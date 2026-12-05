@@ -39,7 +39,45 @@ const ROBLOX_ACCOUNT_USERNAMES = {
   'Conta 1': 'geisley1993',
   'Conta 2': 'Harry_Striker1421'
 };
-const DEFAULT_PRICES = { Gas: 28, Tiger: 33 };
+const STORE_PRICES = {
+  Dragon: 150,
+  Venom: 40,
+  Control: 35,
+  Tiger: 32,
+  Gas: 30,
+  'T-Rex': 15,
+  Lightning: 14,
+  Spirit: 10,
+  Buddha: 10,
+  Portal: 10,
+  Gravity: 9,
+  Mammoth: 9,
+  Pain: 9,
+  Shadow: 7,
+  Blizzard: 6,
+  Phoenix: 4,
+  Sound: 4,
+  Creation: 4,
+  Love: 3,
+  Spider: 3,
+  Magma: 3,
+  Quake: 3,
+  Diamond: 2,
+  Ghost: 2,
+  Light: 2,
+  Rubber: 2,
+  Ice: 2,
+  Sand: 2,
+  Dark: 2,
+  Flame: 1,
+  Spike: 1,
+  Smoke: 1,
+  Bomb: 1,
+  Spring: 1,
+  Blade: 1,
+  Spin: 1,
+  Rocket: 1
+};
 const MAX_FRUIT_PRICE = 1000;
 const GIVEAWAY_CHECK_INTERVAL_MS = 30_000;
 const giveawayLocks = new Set();
@@ -176,15 +214,16 @@ function saveData() {
   saveDb(data);
 }
 
-// Preços confirmados pelo dono da loja; preços das demais frutas ficam editáveis.
-let seededPrices = false;
-for (const [fruit, price] of Object.entries(DEFAULT_PRICES)) {
-  if (data.prices[fruit] === undefined) {
+// Tabela de preços definida para as frutas do estoque da loja.
+// Atualiza os valores antigos dessas frutas; pedidos já abertos mantêm o preço salvo no pedido.
+let pricesChanged = false;
+for (const [fruit, price] of Object.entries(STORE_PRICES)) {
+  if (Number(data.prices[fruit]) !== price) {
     data.prices[fruit] = price;
-    seededPrices = true;
+    pricesChanged = true;
   }
 }
-if (seededPrices) saveData();
+if (pricesChanged) saveData();
 
 function fruitPrice(fruit) {
   const value = Number(data.prices?.[fruit]);
@@ -2845,7 +2884,7 @@ client.on(Events.InteractionCreate, async interaction => {
       const value = interaction.options.getInteger('valor', true);
       if (!info) return await interaction.reply({ content: 'Fruta não encontrada no catálogo.', flags: MessageFlags.Ephemeral });
       if (value < 1 || value > MAX_FRUIT_PRICE) return await interaction.reply({ content: `O preço precisa ficar entre R$ 1 e ${money(MAX_FRUIT_PRICE)}.`, flags: MessageFlags.Ephemeral });
-      if (info.fruit === 'Control' && value <= 35) return await interaction.reply({ content: 'A Control precisa ter preço acima de R$ 35, conforme definido pelo dono da loja.', flags: MessageFlags.Ephemeral });
+      if (info.fruit === 'Control' && value < 35) return await interaction.reply({ content: 'A Control precisa custar pelo menos R$ 35.', flags: MessageFlags.Ephemeral });
       const previousPrice = fruitPrice(info.fruit);
       data.prices[info.fruit] = value;
       saveData();
