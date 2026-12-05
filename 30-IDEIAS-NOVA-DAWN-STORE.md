@@ -41,6 +41,7 @@ Esta lista separa recursos já presentes no bot das próximas melhorias. **Imple
 35. **Reserva e resgate seguro de cupons** — usos ficam reservados no ticket, são liberados ao cancelar e só são contabilizados quando a troca é concluída.
 36. **Ranking de vendas por período** — supervisores comparam frutas mais entregues e atendentes em destaque nos últimos 7 dias, 30 dias ou em todo o histórico; só entram pedidos concluídos.
 37. **Vitrine sincronizada em segundo plano** — o painel público salvo por `/ticket-painel` atualiza disponibilidade e resumo da loja a cada 2 minutos, sem publicar mensagens duplicadas.
+38. **Miniaturas automáticas de frutas** — pedidos mostram imagens padrão das frutas mais procuradas; URLs próprias podem substituir ou completar a galeria sem mexer no estoque.
 
 ## Próximas etapas — ainda não implementadas
 
