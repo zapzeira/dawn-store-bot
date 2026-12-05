@@ -802,7 +802,10 @@ function buildOrderEmbed(order) {
       : `⏳ Aguardando desde <t:${Math.floor((Date.parse(order.createdAt || '') || Date.now()) / 1000)}:R>`, inline: true },
     { name: '🤝 Amizade Roblox', value: order.friendConfirmedAt ? '✅ Confirmada pela equipe' : '⏳ Aguardando solicitação e conferência', inline: true },
     { name: '💳 Pagamento Pix', value: order.pixPaidAt ? '✅ Conferido pela equipe' : order.pixIssuedAt ? '⏳ Aguardando pagamento e comprovante' : '⏳ Ainda não gerado', inline: true },
-    { name: '🔒 Privacidade', value: 'Canal privado para o cliente e a equipe autorizada. O bot não aplica criptografia ponta a ponta às mensagens; não envie senhas, códigos de verificação ou dados bancários.' }
+    { name: '🔒 Privacidade', value: 'Canal privado para o cliente e a equipe autorizada. Não envie senhas, códigos de verificação ou dados bancários.' },
+    { name: '🔐 Registro de segurança', value: isTicketEvidenceEnabled()
+      ? 'As mensagens deste ticket, inclusive edições e exclusões observadas, são registradas em arquivo criptografado para auditoria da equipe.'
+      : 'O registro criptografado ainda não foi ativado pela equipe. Não envie senhas, códigos de verificação ou dados bancários.' }
   );
   const image = getFruitImage(stockItems.length === 1 ? stockItems[0].fruit : order.fruit);
   if (image) result.setThumbnail(image);
