@@ -17,7 +17,10 @@ const {
   ChannelType,
   PermissionFlagsBits,
   MessageFlags,
-  Partials
+  Partials,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle
 } = require('discord.js');
 
 const { loadDb, saveDb, getLogChannelId, setLogChannelId } = require('./db');
@@ -30,6 +33,12 @@ const {
 const {
   isTicketEvidenceEnabled, appendTicketEvidence, readTicketEvidence
 } = require('./ticket-evidence');
+const {
+  createSupportTicket, getOpenSupportTicketByUser, getSupportTicketByChannel,
+  assignSupportTicket, escalateSupportTicket, resolveSupportTicket,
+  reopenSupportTicket, addSupportNote, setSupportPriority,
+  listOpenSupportTickets, summarizeSupportTickets
+} = require('./support-center');
 
 // =========================================================
 // DAWN STORE | PEDIDOS E TROCAS DENTRO DO JOGO
@@ -302,7 +311,8 @@ const ROLE_ALIASES = {
   admin: ['supervisor admin'],
   supervisors: ['supervisores ticket on', 'supervisor ticket on'],
   moderators: ['moderadores ticket on', 'moderador ticket on'],
-  support: ['suporte de duvidas'],
+  support: ['suporte de duvidas', 'suporte dúvidas', 'suporte duvidas'],
+  supportGeneral: ['suporte geral'],
   recruit: ['recruta'],
   team: ['equipe staff'],
   developer: ['dev geral']
@@ -314,7 +324,6 @@ const STAFF_ORDER = [
   'admin',
   'supervisors',
   'moderators',
-  'support',
   'recruit',
   'team'
 ];
@@ -443,6 +452,24 @@ function isAdminOrAbove(member) {
   return Boolean(member && rankOf(member) <= STAFF_ORDER.indexOf('admin'));
 }
 
+function isSupportStaff(member) {
+  if (!member || member.user?.bot) return false;
+  if (member.id === member.guild.ownerId) return true;
+  return ['owner', 'dawn', 'head', 'admin', 'supervisors', 'supportGeneral', 'support'].some(key => {
+    const role = findRole(member.guild, key);
+    return role && member.roles.cache.has(role.id);
+  });
+}
+
+function isSupportGeneral(member) {
+  if (!member || member.user?.bot) return false;
+  if (member.id === member.guild.ownerId) return true;
+  return ['owner', 'dawn', 'head', 'admin', 'supervisors', 'supportGeneral'].some(key => {
+    const role = findRole(member.guild, key);
+    return role && member.roles.cache.has(role.id);
+  });
+}
+
 function isRecognizedStaff(member) {
   if (!member || member.user?.bot) return false;
   if (member.id === member.guild.ownerId) return true;
@@ -454,6 +481,10 @@ function isRecognizedStaff(member) {
 
 function staffRoleLabel(member) {
   for (const key of STAFF_ORDER) {
+    const role = findRole(member.guild, key);
+    if (role && member.roles.cache.has(role.id)) return role.name;
+  }
+  for (const key of ['supportGeneral', 'support']) {
     const role = findRole(member.guild, key);
     if (role && member.roles.cache.has(role.id)) return role.name;
   }
@@ -1176,6 +1207,249 @@ async function configurePublicReadOnlyChannel(guild, channel, purpose = 'auditor
 }
 
 
+
+const SUPPORT_CATEGORY = '💬 | SUPORTE';
+const SUPPORT_ROLE_KEYS = ['support', 'supportGeneral', 'supervisors', 'admin', 'head', 'dawn', 'owner'];
+
+function supportTicketRoleKeys(ticket) {
+  return ticket.queue === 'geral'
+    ? ['supportGeneral', 'supervisors', 'admin', 'head', 'dawn', 'owner']
+    : SUPPORT_ROLE_KEYS;
+}
+
+async function applySupportTicketPermissions(guild, channel, ticket) {
+  await guild.roles.fetch().catch(() => {});
+  const allowedKeys = supportTicketRoleKeys(ticket);
+  const roleEntries = [];
+  for (const key of ['support', 'supportGeneral', 'supervisors', 'admin', 'head', 'dawn', 'owner']) {
+    const role = findRole(guild, key);
+    if (!role) continue;
+    const allowed = allowedKeys.includes(key);
+    roleEntries.push(allowed
+      ? { id: role.id, allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks] }
+      : { id: role.id, deny: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory] });
+  }
+  const staffPermissions = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks];
+  const overwrites = [
+    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    ...roleEntries,
+    {
+      id: ticket.userId,
+      allow: [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.ReadMessageHistory, ...(ticket.status === 'open' ? [PermissionFlagsBits.SendMessages, PermissionFlagsBits.AttachFiles] : [])],
+      deny: ticket.status === 'open' ? [] : [PermissionFlagsBits.SendMessages, PermissionFlagsBits.AttachFiles]
+    },
+    { id: guild.ownerId, allow: staffPermissions },
+    { id: client.user.id, allow: [...staffPermissions, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages] }
+  ];
+  await channel.permissionOverwrites.set([...new Map(overwrites.map(item => [item.id, item])).values()], 'DAWN STORE: permissões do ticket de suporte');
+}
+
+function buildSupportTicketControls(ticket) {
+  if (ticket.status === 'resolved') {
+    return [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId('support:reopen:' + ticket.id).setLabel('Reabrir atendimento').setEmoji('↩️').setStyle(ButtonStyle.Primary)
+    )];
+  }
+  return [new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId('support:claim:' + ticket.id).setLabel('Assumir').setEmoji('🙋').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId('support:escalate:' + ticket.id).setLabel('Encaminhar ao Suporte Geral').setEmoji('⬆️').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('support:resolve:' + ticket.id).setLabel('Resolver').setEmoji('✅').setStyle(ButtonStyle.Success)
+  )];
+}
+
+function buildSupportTicketEmbed(ticket) {
+  const queueLabel = ticket.queue === 'geral' ? 'Suporte Geral' : 'Suporte de Dúvidas';
+  const priorityLabel = ticket.priority === 'urgente' ? '🔴 Urgente' : ticket.priority === 'alta' ? '🟠 Alta' : '🟢 Normal';
+  const statusLabel = ticket.status === 'resolved' ? '✅ Resolvido' : '🟡 Em atendimento';
+  return embed('🎄 DAWN STORE | TICKET DE SUPORTE',
+    '**Protocolo:** ' + ticket.id + '\n' +
+    '**Cliente:** <@' + ticket.userId + '>\n' +
+    '**Assunto:** ' + ticket.title + '\n' +
+    '**Equipe:** ' + queueLabel + '\n' +
+    '**Prioridade:** ' + priorityLabel + '\n' +
+    '**Status:** ' + statusLabel + '\n' +
+    '**Responsável:** ' + (ticket.assignedTo ? '<@' + ticket.assignedTo + '> (' + (ticket.assignedRole || 'Suporte') + ')' : 'Aguardando alguém assumir') +
+    (ticket.robloxUsername ? '\n**Roblox:** ' + ticket.robloxUsername : '') +
+    '\n\n**Descrição enviada pelo cliente**\n' + ticket.description
+  , ticket.status === 'resolved' ? 0x2D9D78 : 0xB93838);
+}
+
+async function updateSupportTicketMessage(guild, ticket) {
+  const channel = guild.channels.cache.get(ticket.channelId) || await guild.channels.fetch(ticket.channelId).catch(() => null);
+  if (!channel?.isTextBased()) return false;
+  if (!ticket.messageId) return false;
+  const message = await channel.messages.fetch(ticket.messageId).catch(() => null);
+  if (!message) return false;
+  await message.edit({ embeds: [buildSupportTicketEmbed(ticket)], components: buildSupportTicketControls(ticket) }).catch(() => {});
+  return true;
+}
+
+async function ensureSupportCategory(guild) {
+  await guild.roles.fetch().catch(() => {});
+  const roles = rolesFor(guild, SUPPORT_ROLE_KEYS);
+  const missing = ['support', 'supportGeneral'].filter(key => !findRole(guild, key));
+  if (missing.length) throw new Error('Crie ou confira os cargos Suporte de Dúvidas e Suporte Geral antes de abrir tickets.');
+  return ensureCategory(guild, SUPPORT_CATEGORY, roles);
+}
+
+async function openSupportTicket(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const existing = getOpenSupportTicketByUser(data, interaction.guildId, interaction.user.id);
+  if (existing) {
+    const existingChannel = interaction.guild.channels.cache.get(existing.channelId) || await interaction.guild.channels.fetch(existing.channelId).catch(() => null);
+    return await interaction.editReply({ content: existingChannel
+      ? 'Você já tem um atendimento aberto: ' + existingChannel + ' (protocolo ' + existing.id + ').'
+      : 'Você já possui um ticket de suporte aberto (' + existing.id + '). Peça à equipe para verificar o canal.' });
+  }
+  let channel = null;
+  try {
+    const category = await ensureSupportCategory(interaction.guild);
+    const username = norm(interaction.user.username).replace(/\\s+/g, '-').slice(0, 28) || 'cliente';
+    channel = await interaction.guild.channels.create({
+      name: ('duvida-' + username).slice(0, 95),
+      type: ChannelType.GuildText,
+      parent: category.id,
+      topic: 'Ticket de suporte • cliente ' + interaction.user.id
+    });
+    const ticket = createSupportTicket(data, {
+      guildId: interaction.guildId,
+      userId: interaction.user.id,
+      username: interaction.user.username,
+      channelId: channel.id,
+      title: interaction.fields.getTextInputValue('support-title'),
+      description: interaction.fields.getTextInputValue('support-description'),
+      robloxUsername: interaction.fields.getTextInputValue('support-roblox')
+    });
+    await applySupportTicketPermissions(interaction.guild, channel, ticket);
+    saveData();
+    const role = findRole(interaction.guild, 'support');
+    const general = findRole(interaction.guild, 'supportGeneral');
+    const roleMentions = [role?.id, general?.id].filter(Boolean);
+    const firstMessage = await channel.send({
+      content: '<@' + interaction.user.id + '> ' + roleMentions.map(id => '<@&' + id + '>').join(' '),
+      embeds: [buildSupportTicketEmbed(ticket)],
+      components: buildSupportTicketControls(ticket),
+      allowedMentions: { users: [interaction.user.id], roles: roleMentions }
+    });
+    ticket.messageId = firstMessage.id;
+    saveData();
+    recordAudit(interaction.guild, 'support_ticket_created', interaction.user.id, 'Ticket de suporte ' + ticket.id + ' aberto: ' + ticket.title + '.', {
+      targetId: interaction.user.id, meta: { ticketId: ticket.id, queue: ticket.queue }
+    });
+    return await interaction.editReply({ content: '✅ Seu atendimento foi aberto: ' + channel + '\nProtocolo: **' + ticket.id + '**. A equipe de dúvidas foi notificada.' });
+  } catch (error) {
+    if (channel) await channel.delete('Falha ao abrir ticket de suporte').catch(() => {});
+    console.error('Falha ao abrir ticket de suporte:', error);
+    return await interaction.editReply({ content: '❌ Não consegui abrir seu ticket. Confira os cargos e as permissões do bot. Detalhe: ' + String(error.message || error).slice(0, 250) });
+  }
+}
+
+async function handleSupportOpenButton(interaction) {
+  const modal = new ModalBuilder().setCustomId('support:submit').setTitle('Abrir dúvida • DAWN STORE');
+  const title = new TextInputBuilder().setCustomId('support-title').setLabel('Qual é o assunto da sua dúvida?').setStyle(TextInputStyle.Short).setMinLength(5).setMaxLength(100).setRequired(true).setPlaceholder('Ex.: prazo de entrega, pagamento, estoque...');
+  const description = new TextInputBuilder().setCustomId('support-description').setLabel('Explique sua dúvida com detalhes').setStyle(TextInputStyle.Paragraph).setMinLength(10).setMaxLength(1500).setRequired(true).setPlaceholder('Conte o que aconteceu e o que você precisa saber.');
+  const roblox = new TextInputBuilder().setCustomId('support-roblox').setLabel('Seu usuário do Roblox (opcional)').setStyle(TextInputStyle.Short).setMaxLength(40).setRequired(false).setPlaceholder('Não informe senha ou código de acesso.');
+  modal.addComponents(
+    new ActionRowBuilder().addComponents(title),
+    new ActionRowBuilder().addComponents(description),
+    new ActionRowBuilder().addComponents(roblox)
+  );
+  return await interaction.showModal(modal);
+}
+
+async function handleSupportButton(interaction) {
+  const [, action, ticketId] = interaction.customId.split(':');
+  const ticket = data.supportTickets?.[ticketId];
+  if (!ticket || ticket.guildId !== interaction.guildId || ticket.channelId !== interaction.channelId) {
+    return await interaction.reply({ content: 'Ticket de suporte não encontrado neste canal.', flags: MessageFlags.Ephemeral });
+  }
+  const actor = await interaction.guild.members.fetch(interaction.user.id);
+  if (action === 'reopen') {
+    if (interaction.user.id !== ticket.userId && !isSupportStaff(actor)) {
+      return await interaction.reply({ content: 'Somente o cliente ou a equipe de suporte pode reabrir este atendimento.', flags: MessageFlags.Ephemeral });
+    }
+    try {
+      reopenSupportTicket(data, ticketId, interaction.user.id, 'Atendimento reaberto pelo botão.');
+      await applySupportTicketPermissions(interaction.guild, interaction.channel, ticket);
+      await interaction.channel.setName(('duvida-' + norm(ticket.username).replace(/\\s+/g, '-')).slice(0, 95)).catch(() => {});
+      saveData();
+      await interaction.message.edit({ embeds: [buildSupportTicketEmbed(ticket)], components: buildSupportTicketControls(ticket) }).catch(() => {});
+      await interaction.channel.send({ content: '↩️ Atendimento reaberto. A equipe continuará por aqui.', allowedMentions: { parse: [] } });
+      return await interaction.reply({ content: '✅ Atendimento reaberto.', flags: MessageFlags.Ephemeral });
+    } catch (error) {
+      return await interaction.reply({ content: '❌ ' + error.message, flags: MessageFlags.Ephemeral });
+    }
+  }
+  if (!isSupportStaff(actor)) return await interaction.reply({ content: '⛔ Esta ação é exclusiva do Suporte de Dúvidas, Suporte Geral e liderança.', flags: MessageFlags.Ephemeral });
+  if (ticket.queue === 'geral' && !isSupportGeneral(actor)) return await interaction.reply({ content: '⛔ Este caso já foi encaminhado ao Suporte Geral.', flags: MessageFlags.Ephemeral });
+  if (action === 'claim') {
+    if (ticket.assignedTo && ticket.assignedTo !== actor.id && !isSupportGeneral(actor)) {
+      return await interaction.reply({ content: 'Este atendimento já foi assumido por <@' + ticket.assignedTo + '>.', flags: MessageFlags.Ephemeral });
+    }
+    assignSupportTicket(data, ticketId, actor.id, staffRoleLabel(actor));
+    saveData();
+    await updateSupportTicketMessage(interaction.guild, ticket);
+    await interaction.channel.send({ content: '🙋 Atendimento assumido por <@' + actor.id + '>.', allowedMentions: { users: [actor.id] } });
+    return await interaction.reply({ content: '✅ Você assumiu este atendimento.', flags: MessageFlags.Ephemeral });
+  }
+  if (action === 'escalate') {
+    if (ticket.queue === 'geral') return await interaction.reply({ content: 'Este ticket já está na fila do Suporte Geral.', flags: MessageFlags.Ephemeral });
+    if (!isSupportGeneral(actor) && !findRole(interaction.guild, 'support')?.members?.has(actor.id)) {
+      return await interaction.reply({ content: 'Somente Suporte de Dúvidas ou Suporte Geral pode encaminhar um caso.', flags: MessageFlags.Ephemeral });
+    }
+    escalateSupportTicket(data, ticketId, actor.id, 'Encaminhado para análise do Suporte Geral.');
+    await applySupportTicketPermissions(interaction.guild, interaction.channel, ticket);
+    saveData();
+    await updateSupportTicketMessage(interaction.guild, ticket);
+    const general = findRole(interaction.guild, 'supportGeneral');
+    await interaction.channel.send({ content: '⬆️ Este caso foi encaminhado ao **Suporte Geral**. ' + (general ? '<@&' + general.id + '>' : ''), allowedMentions: { roles: general ? [general.id] : [] } });
+    return await interaction.reply({ content: '✅ Ticket encaminhado ao Suporte Geral.', flags: MessageFlags.Ephemeral });
+  }
+  if (action === 'resolve') {
+    if (ticket.assignedTo && ticket.assignedTo !== actor.id && !isSupportGeneral(actor)) {
+      return await interaction.reply({ content: 'Este atendimento está sob responsabilidade de <@' + ticket.assignedTo + '>.', flags: MessageFlags.Ephemeral });
+    }
+    resolveSupportTicket(data, ticketId, actor.id, 'Atendimento resolvido pela equipe.');
+    await applySupportTicketPermissions(interaction.guild, interaction.channel, ticket);
+    await interaction.channel.setName(('resolvido-' + interaction.channel.name).slice(0, 95)).catch(() => {});
+    saveData();
+    await updateSupportTicketMessage(interaction.guild, ticket);
+    await interaction.channel.send({ content: '✅ O atendimento foi marcado como resolvido. O cliente pode reabrir pelo botão caso ainda precise de ajuda.', allowedMentions: { parse: [] } });
+    return await interaction.reply({ content: '✅ Atendimento resolvido e registrado.', flags: MessageFlags.Ephemeral });
+  }
+  return await interaction.reply({ content: 'Ação de suporte desconhecida.', flags: MessageFlags.Ephemeral });
+}
+
+async function changeStaffTrack(actor, target, track) {
+  if (!isOrderManager(actor)) return { ok: false, message: '⛔ Somente supervisores autorizados podem definir a trilha da equipe.' };
+  if (target.id === target.guild.ownerId || target.id === actor.id || rankOf(target) <= rankOf(actor)) return { ok: false, message: '⛔ Você só pode alterar a trilha de membros abaixo do seu nível.' };
+  const destinations = { recruit: 'recruit', moderator: 'moderators', support_doubts: 'support', support_general: 'supportGeneral' };
+  const destinationKey = destinations[track] || null;
+  const destinationRole = destinationKey ? findRole(target.guild, destinationKey) : null;
+  if (destinationKey && !destinationRole) return { ok: false, message: '❌ Não encontrei o cargo de destino. Confira o nome exato dos cargos.' };
+  const keys = [...new Set([...STAFF_ORDER, 'supportGeneral'])];
+  const allRoles = keys.map(key => findRole(target.guild, key)).filter(Boolean);
+  if (allRoles.some(role => target.roles.cache.has(role.id) && !role.editable) || (destinationRole && !destinationRole.editable)) {
+    return { ok: false, message: '❌ O cargo do bot precisa ficar acima dos cargos que serão alterados.' };
+  }
+  const previous = allRoles.filter(role => target.roles.cache.has(role.id)).map(role => role.name);
+  try {
+    const remove = allRoles.filter(role => target.roles.cache.has(role.id) && role.id !== destinationRole?.id);
+    if (remove.length) await target.roles.remove(remove, 'DAWN STORE: trilha alterada por ' + actor.user.tag);
+    if (destinationRole && !target.roles.cache.has(destinationRole.id)) await target.roles.add(destinationRole, 'DAWN STORE: trilha definida por ' + actor.user.tag);
+  } catch (error) {
+    return { ok: false, message: '❌ Não consegui alterar os cargos: ' + String(error.message || error).slice(0, 180) };
+  }
+  const newName = destinationRole?.name || 'Sem cargo da trilha';
+  recordAudit(target.guild, 'staff_track_changed', actor.id, target.user.tag + ': ' + (previous.join(', ') || 'sem cargo') + ' → ' + newName + '.', { targetId: target.id, meta: { track } });
+  await log(target.guild, embed('🧭 TRILHA DA STAFF ATUALIZADA', 'Membro: <@' + target.id + '>\nResponsável: <@' + actor.id + '>\nAntes: ' + (previous.join(', ') || 'Sem cargo') + '\nDepois: **' + newName + '**'));
+  return { ok: true, message: '✅ Trilha de <@' + target.id + '> atualizada: **' + newName + '**.' };
+}
+
+async function getSupportTicketFromCurrentChannel(interaction) {
+  return getSupportTicketByChannel(data, interaction.channelId);
+}
+
 async function fetchStoredMessage(guild, channelId, messageId) {
   if (!channelId || !messageId) return null;
   const channel = guild.channels.cache.get(channelId)
@@ -1492,6 +1766,12 @@ async function changeStaff(actor, target, action) {
       message: '⛔ Você só pode alterar funcionários abaixo do seu próprio nível.'
     };
   }
+  if (['support', 'supportGeneral'].some(key => {
+    const role = findRole(guild, key);
+    return role && target.roles.cache.has(role.id);
+  })) {
+    return { ok: false, message: 'ℹ️ Este membro está na trilha de suporte. Use /staff-trilha para alterar a função sem misturar suporte com moderação.' };
+  }
 
   const allRoles = STAFF_ORDER
     .map(key => findRole(guild, key))
@@ -1633,9 +1913,10 @@ async function publishHierarchy(guild, channel) {
     ['admin', '🥉 | Supervisor (Admin)'],
     ['supervisors', '🎖️ | Supervisores (Ticket On)'],
     ['moderators', '🔨 | Moderadores (Ticket On)'],
-    ['support', '🎫 | Suporte de Dúvidas'],
     ['recruit', '🔰 | Recruta'],
     ['team', '🛡️ | Equipe Staff'],
+    ['supportGeneral', '🎧 | Suporte Geral (coordenação)'],
+    ['support', '🎫 | Suporte de Dúvidas'],
     ['developer', '💻 | Dev Geral']
   ];
 
