@@ -1,0 +1,17 @@
+# Dependências e artefatos locais
+node_modules/
+coverage/
+*.log
+.DS_Store
+
+# Segredos e configuração local
+.env
+.env.*
+!.env.example
+
+# Dados privados da loja, estoque, formulários e backups
+store-data.json
+store-data.json.tmp
+store-data.json.*
+tickets.json
+backups/
