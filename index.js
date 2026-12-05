@@ -381,6 +381,22 @@ function queuePosition(orderId) {
   return index < 0 ? null : index + 1;
 }
 
+function formatWaitDuration(startValue, endValue) {
+  const start = Date.parse(startValue || '');
+  const end = Date.parse(endValue || '');
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 'Não disponível';
+  const totalMinutes = Math.max(0, Math.floor((end - start) / 60000));
+  if (totalMinutes < 1) return 'menos de 1 minuto';
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  const parts = [];
+  if (days) parts.push(`${days}d`);
+  if (hours) parts.push(`${hours}h`);
+  if (minutes || parts.length === 0) parts.push(`${minutes}min`);
+  return parts.join(' ');
+}
+
 function buildOrderEmbed(order) {
   const position = queuePosition(order.id);
   const hoursMessage = isQueueHours()
@@ -402,6 +418,9 @@ function buildOrderEmbed(order) {
     { name: '🎮 Conta Roblox da entrega', value: order.robloxUsername || robloxUsernameForAccount(order.account), inline: true },
     { name: '🏷️ Raridade', value: `${fruitInfo(order.fruit)?.emoji || '🍈'} ${order.rarity || '—'}`, inline: true },
     { name: '💰 Preço', value: price ? money(price) : 'Em atualização', inline: true },
+    { name: '⏱️ Tempo de espera', value: order.firstResponseAt
+      ? `✅ Atendido após **${formatWaitDuration(order.createdAt, order.firstResponseAt)}**`
+      : `⏳ Aguardando desde <t:${Math.floor((Date.parse(order.createdAt || '') || Date.now()) / 1000)}:R>`, inline: true },
     { name: '🤝 Amizade Roblox', value: order.friendConfirmedAt ? '✅ Confirmada pela equipe' : '⏳ Aguardando solicitação e conferência', inline: true },
     { name: '💳 Pagamento Pix', value: order.pixPaidAt ? '✅ Conferido pela equipe' : order.pixIssuedAt ? '⏳ Aguardando pagamento e comprovante' : '⏳ Ainda não gerado', inline: true },
     { name: '🔒 Privacidade', value: 'Somente você e a equipe autorizada podem ver este canal.' }
