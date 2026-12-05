@@ -91,7 +91,7 @@ O canal público **🎄・dúvidas** funciona como entrada da central: o cliente
 - **Moderação:** Recruta → Moderador → Supervisores e cargos superiores.
 - **Suporte:** Suporte de Dúvidas → Suporte Geral (coordenação e casos complexos).
 
-A equipe de suporte não é promovida automaticamente para Moderador. A liderança escolhe a trilha com `/staff-trilha`, podendo definir Recruta, Moderador, Suporte de Dúvidas, Suporte Geral ou remover os cargos da trilha. A equipe de Suporte de Dúvidas não vê tickets que já foram escalados para Suporte Geral; a equipe geral e a liderança têm acesso.
+A equipe de suporte não é promovida automaticamente para Moderador. A liderança escolhe a trilha com `/staff-trilha`, podendo definir Recruta, Moderador, Suporte de Dúvidas, Suporte Geral ou remover os cargos da trilha. Para mudar de Suporte de Dúvidas para Suporte Geral, a própria pessoa precisa primeiro usar `/suporte-pedir-geral`; a liderança pode avaliar com `/suporte-solicitacoes`, aprovar usando `/staff-trilha` ou recusar com `/suporte-recusar-geral`. A equipe de Suporte de Dúvidas não vê tickets que já foram escalados para Suporte Geral; a equipe geral e a liderança têm acesso.
 
 ### Ativação no Discord
 
@@ -115,6 +115,11 @@ A equipe de suporte não é promovida automaticamente para Moderador. A lideran�
 | `/suporte-prioridade` | Define prioridade normal, alta ou urgente |
 | `/suporte-fila` | Consulta a fila permitida ao cargo |
 | `/suporte-status` | Mostra indicadores gerais ao Suporte Geral e liderança |
+| `/suporte-etiqueta` | Classifica o ticket com uma etiqueta curta |
+| `/suporte-historico` | Exibe as últimas ações do ticket |
+| `/suporte-pedir-geral` | Permite que alguém do Suporte de Dúvidas peça voluntariamente a mudança |
+| `/suporte-solicitacoes` | Lista pedidos pendentes para a equipe geral/liderança |
+| `/suporte-recusar-geral` | Registra a recusa de uma solicitação, mantendo a pessoa na trilha atual |
 | `/evidencia-ticket` | Exporta a conversa validada, também para tickets de dúvidas |
 
 Os tickets possuem protocolo, assunto, descrição, usuário Roblox opcional, responsável, prioridade, fila, status e histórico de ações. O cliente só pode manter um ticket de suporte aberto por vez. O encerramento não apaga o histórico do banco; o botão permite reabrir o atendimento.
