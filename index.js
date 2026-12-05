@@ -4899,6 +4899,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!member || !isSupportGeneral(member)) return await interaction.reply({ content: '⛔ Somente Suporte Geral e liderança podem aprovar solicitações.', flags: MessageFlags.Ephemeral });
       const target = await guild.members.fetch(interaction.options.getUser('membro', true).id).catch(() => null);
       if (!target) return await interaction.reply({ content: 'Membro não encontrado.', flags: MessageFlags.Ephemeral });
+      if (target.id === member.id) return await interaction.reply({ content: '⛔ Você não pode aprovar a própria solicitação.', flags: MessageFlags.Ephemeral });
       const doubtsRole = findRole(guild, 'support');
       const generalRole = findRole(guild, 'supportGeneral');
       if (!doubtsRole || !generalRole || !target.roles.cache.has(doubtsRole.id)) return await interaction.reply({ content: 'O membro precisa estar no cargo Suporte de Dúvidas.', flags: MessageFlags.Ephemeral });
