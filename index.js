@@ -642,6 +642,7 @@ function auditActionLabel(action) {
     staff_dismissed: 'Funcionário desligado',
     performance_channel_set: 'Canal de desempenho configurado',
     community_channel_set: 'Canal da comunidade configurado',
+    new_stock_channel_set: 'Canal de novidades de estoque configurado',
     theme_changed: 'Tema da loja alterado',
     giveaway_created: 'Sorteio criado',
     giveaway_ended: 'Sorteio encerrado',
