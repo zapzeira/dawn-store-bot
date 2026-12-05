@@ -70,7 +70,8 @@ function defaultDb() {
       themeMode: 'auto',
       applicationResultsChannelId: null,
       doubtsChannelId: null,
-      supportPanelMessageId: null
+      supportPanelMessageId: null,
+      supportGeneralRequests: []
     }
   };
 }
