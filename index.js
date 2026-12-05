@@ -104,13 +104,13 @@ const STORE_BUNDLES = {
   }
 };
 const LOYALTY_TIERS = [
-  { key:"bronze", minSpend:50, discount:3, label:"Bronze", roleName:"🥉・CLIENTE BRONZE" },
-  { key:"prata", minSpend:100, discount:5, label:"Prata", roleName:"🥈・CLIENTE PRATA" },
-  { key:"ouro", minSpend:200, discount:7, label:"Ouro", roleName:"🥇・CLIENTE OURO" },
-  { key:"platina", minSpend:350, discount:9, label:"Platina", roleName:"💠・CLIENTE PLATINA" },
-  { key:"diamante", minSpend:500, discount:11, label:"Diamante", roleName:"💎・CLIENTE DIAMANTE" },
-  { key:"elite", minSpend:750, discount:13, label:"Elite", roleName:"👑・CLIENTE ELITE" },
-  { key:"lendario", minSpend:1000, discount:15, label:"Lendário", roleName:"🌟・CLIENTE LENDÁRIO" }
+  { key:"bronze", minSpend:50, discount:3, label:"DAWN +50", roleName:"🎄 DAWN +50" },
+  { key:"prata", minSpend:100, discount:5, label:"Floco de Neve 100", roleName:"❄️ Floco de Neve 100" },
+  { key:"ouro", minSpend:200, discount:7, label:"Véspera 200", roleName:"🕯️ Véspera 200" },
+  { key:"platina", minSpend:350, discount:9, label:"Presente 350", roleName:"🎁 Presente 350" },
+  { key:"diamante", minSpend:500, discount:11, label:"Pinheiro 500", roleName:"🔔 Pinheiro 500" },
+  { key:"elite", minSpend:750, discount:13, label:"Estrela Guia 750", roleName:"🌟 Estrela Guia 750" },
+  { key:"lendario", minSpend:1000, discount:15, label:"Lenda do Natal 1K", roleName:"🎅 Lenda do Natal 1K" }
 ];
 const MAX_FRUIT_PRICE = 1000;
 const GIVEAWAY_CHECK_INTERVAL_MS = 30_000;
