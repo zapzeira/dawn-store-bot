@@ -1939,6 +1939,46 @@ async function openApplicationTicket(interaction, mode) {
   });
 }
 
+async function secureApplicationResultsChannel(guild, channel) {
+  if (!channel || channel.type !== ChannelType.GuildText) {
+    throw new Error("O canal de análise precisa ser um canal de texto.");
+  }
+
+  const leadershipRoles = applicationLeadershipRoles(guild);
+  if (leadershipRoles.some(role => !role)) {
+    throw new Error("Não encontrei os cargos Supervisor Dawn, Supervisor Head e Supervisor Admin.");
+  }
+
+  const allow = [
+    PermissionFlagsBits.ViewChannel,
+    PermissionFlagsBits.SendMessages,
+    PermissionFlagsBits.ReadMessageHistory,
+    PermissionFlagsBits.EmbedLinks,
+    PermissionFlagsBits.AttachFiles
+  ];
+  const ownerRole = findRole(guild, "owner");
+  const overwrites = [
+    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    ...leadershipRoles.map(role => ({ id: role.id, allow })),
+    ...(ownerRole ? [{ id: ownerRole.id, allow }] : []),
+    { id: guild.ownerId, allow },
+    {
+      id: client.user.id,
+      allow: [
+        ...allow,
+        PermissionFlagsBits.ManageChannels,
+        PermissionFlagsBits.ManageMessages
+      ]
+    }
+  ];
+
+  await channel.permissionOverwrites.set(
+    [...new Map(overwrites.map(entry => [entry.id, entry])).values()],
+    "DAWN STORE: restringir análise de candidaturas à liderança"
+  );
+  return channel;
+}
+
 async function getApplicationReviewChannel(guild) {
   await guild.channels.fetch().catch(() => null);
   const savedChannelId = data.settings?.applicationResultsChannelId;
