@@ -1394,7 +1394,8 @@ async function handleSupportButton(interaction) {
   }
   if (action === 'escalate') {
     if (ticket.queue === 'geral') return await interaction.reply({ content: 'Este ticket já está na fila do Suporte Geral.', flags: MessageFlags.Ephemeral });
-    if (!isSupportGeneral(actor) && !findRole(interaction.guild, 'support')?.members?.has(actor.id)) {
+    const doubtsRole = findRole(interaction.guild, 'support');
+    if (!isSupportGeneral(actor) && (!doubtsRole || !actor.roles.cache.has(doubtsRole.id))) {
       return await interaction.reply({ content: 'Somente Suporte de Dúvidas ou Suporte Geral pode encaminhar um caso.', flags: MessageFlags.Ephemeral });
     }
     escalateSupportTicket(data, ticketId, actor.id, 'Encaminhado para análise do Suporte Geral.');
@@ -1427,7 +1428,7 @@ async function changeStaffTrack(actor, target, track) {
   const destinationKey = destinations[track] || null;
   const destinationRole = destinationKey ? findRole(target.guild, destinationKey) : null;
   if (destinationKey && !destinationRole) return { ok: false, message: '❌ Não encontrei o cargo de destino. Confira o nome exato dos cargos.' };
-  const keys = [...new Set([...STAFF_ORDER, 'supportGeneral'])];
+  const keys = [...new Set([...STAFF_ORDER, 'support', 'supportGeneral'])];
   const allRoles = keys.map(key => findRole(target.guild, key)).filter(Boolean);
   if (allRoles.some(role => target.roles.cache.has(role.id) && !role.editable) || (destinationRole && !destinationRole.editable)) {
     return { ok: false, message: '❌ O cargo do bot precisa ficar acima dos cargos que serão alterados.' };
@@ -3433,6 +3434,67 @@ const commands = [
   new SlashCommandBuilder()
     .setName("duvidas")
     .setDescription("Mostra respostas rápidas sobre compras e atendimento"),
+
+  new SlashCommandBuilder()
+    .setName('configurar-duvidas')
+    .setDescription('Configura o canal público de entrada para dúvidas')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal público de dúvidas').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName('duvidas-painel')
+    .setDescription('Publica ou atualiza o painel para abrir tickets privados')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal de dúvidas; usa o configurado se vazio').addChannelTypes(ChannelType.GuildText).setRequired(false)),
+
+  new SlashCommandBuilder()
+    .setName('staff-trilha')
+    .setDescription('Escolhe a trilha independente de moderação ou suporte')
+    .addUserOption(o => o.setName('membro').setDescription('Membro da equipe').setRequired(true))
+    .addStringOption(o => o.setName('trilha').setDescription('Função que será atribuída').addChoices(
+      { name: 'Recruta (moderação)', value: 'recruit' },
+      { name: 'Moderador (moderação)', value: 'moderator' },
+      { name: 'Suporte de Dúvidas', value: 'support_doubts' },
+      { name: 'Suporte Geral', value: 'support_general' },
+      { name: 'Remover cargos da trilha', value: 'remove' }
+    ).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName('suporte-assumir')
+    .setDescription('Assume o ticket de suporte aberto neste canal'),
+  new SlashCommandBuilder()
+    .setName('suporte-escalar')
+    .setDescription('Encaminha o ticket para o Suporte Geral')
+    .addStringOption(o => o.setName('motivo').setDescription('Motivo do encaminhamento').setMaxLength(500).setRequired(false)),
+  new SlashCommandBuilder()
+    .setName('suporte-resolver')
+    .setDescription('Marca o ticket de suporte atual como resolvido')
+    .addStringOption(o => o.setName('resolucao').setDescription('Resumo de como foi resolvido').setMaxLength(700).setRequired(false)),
+  new SlashCommandBuilder()
+    .setName('suporte-reabrir')
+    .setDescription('Reabre um ticket de suporte resolvido')
+    .addStringOption(o => o.setName('motivo').setDescription('Motivo da reabertura').setMaxLength(500).setRequired(false)),
+  new SlashCommandBuilder()
+    .setName('suporte-nota')
+    .setDescription('Salva uma nota interna que não aparece ao cliente')
+    .addStringOption(o => o.setName('nota').setDescription('Nota privada para a equipe').setMaxLength(1000).setRequired(true)),
+  new SlashCommandBuilder()
+    .setName('suporte-prioridade')
+    .setDescription('Altera a prioridade de um ticket')
+    .addStringOption(o => o.setName('prioridade').setDescription('Prioridade').addChoices(
+      { name: 'Normal', value: 'normal' },
+      { name: 'Alta', value: 'alta' },
+      { name: 'Urgente', value: 'urgente' }
+    ).setRequired(true)),
+  new SlashCommandBuilder()
+    .setName('suporte-fila')
+    .setDescription('Consulta tickets que aguardam atendimento')
+    .addStringOption(o => o.setName('equipe').setDescription('Fila para consultar').addChoices(
+      { name: 'Suporte de Dúvidas', value: 'duvidas' },
+      { name: 'Suporte Geral', value: 'geral' },
+      { name: 'Todas que posso ver', value: 'todas' }
+    ).setRequired(false)),
+  new SlashCommandBuilder()
+    .setName('suporte-status')
+    .setDescription('Mostra indicadores gerais do suporte'),
   new SlashCommandBuilder()
     .setName("fidelidade")
     .setDescription("Consulta seu total acumulado, nível e desconto do Clube DAWN"),
@@ -4084,6 +4146,9 @@ client.on(Events.ChannelDelete, channel => {
 client.on(Events.InteractionCreate, async interaction => {
   try {
 
+    if (interaction.isButton() && interaction.customId === 'support:open') return await handleSupportOpenButton(interaction);
+    if (interaction.isButton() && interaction.customId.startsWith('support:')) return await handleSupportButton(interaction);
+    if (interaction.isModalSubmit() && interaction.customId === 'support:submit') return await openSupportTicket(interaction);
     if (interaction.isButton() && interaction.customId.startsWith('application:')) return await handleApplicationButton(interaction);
     if (interaction.isButton() && interaction.customId.startsWith('order:close:')) return await handleOrderCloseButton(interaction);
     if (interaction.isButton() && interaction.customId.startsWith('order:delete:')) return await handleOrderDeleteDecision(interaction);
