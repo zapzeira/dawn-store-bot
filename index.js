@@ -775,10 +775,14 @@ function buildOrderEmbed(order) {
     { name: '💰 Total a pagar', value: price ? money(price) : 'Em atualização', inline: true },
     { name: '🎖️ Clube DAWN', value: Number(order.loyaltyDiscountPercent) > 0
       ? ((order.loyaltyTierAtOrder || 'Fidelidade') + " • " + order.loyaltyDiscountPercent + "% OFF\nDe " +
-        money(Number(order.basePrice) > 0 ? order.basePrice : price) + " por " + money(price) +
+        money(Number(order.basePrice) > 0 ? order.basePrice : price) + " por " +
+        money(Number(order.loyaltyPriceBeforeCoupon) > 0 ? order.loyaltyPriceBeforeCoupon : Math.max(0, Number(order.basePrice || price) - Number(order.loyaltyDiscountAmount || 0))) +
         " (economia de " + money(order.loyaltyDiscountAmount || 0) + ")")
       : "Sem desconto no momento. Consulte /fidelidade para ver como desbloquear.",
       inline: true },
+    { name: '🎟️ Cupom', value: order.couponCode
+      ? order.couponCode + " • " + Number(order.couponDiscountPercent || 0) + "% OFF (economia de " + money(order.couponDiscountAmount || 0) + ")"
+      : "Nenhum cupom aplicado", inline: true },
     { name: '⏱️ Tempo de espera', value: order.firstResponseAt
       ? `✅ Atendido após **${formatWaitDuration(order.createdAt, order.firstResponseAt)}**`
       : `⏳ Aguardando desde <t:${Math.floor((Date.parse(order.createdAt || '') || Date.now()) / 1000)}:R>`, inline: true },
@@ -842,6 +846,82 @@ async function log(guild, messageEmbed) {
   if (channel) {
     await channel.send({ embeds: [messageEmbed] }).catch(console.error);
   }
+}
+
+function recordStockMovement({ fruit, account, quantity, operation, source, actorId = null, orderId = null }) {
+  data.settings.stockHistory ||= [];
+  data.settings.stockHistory.unshift({
+    fruit, account, quantity, operation, source: source || null,
+    actorId, orderId, createdAt: new Date().toISOString()
+  });
+  data.settings.stockHistory = data.settings.stockHistory.slice(0, 500);
+}
+
+function recordPriceMovement({ fruit, previousPrice, newPrice, actorId }) {
+  data.settings.priceHistory ||= {};
+  data.settings.priceHistory[fruit] ||= [];
+  data.settings.priceHistory[fruit].unshift({
+    previousPrice: previousPrice ?? null,
+    newPrice,
+    actorId: actorId || null,
+    createdAt: new Date().toISOString()
+  });
+  data.settings.priceHistory[fruit] = data.settings.priceHistory[fruit].slice(0, 30);
+}
+
+async function checkLowStock(guild, fruit) {
+  const threshold = Number(data.settings?.stockLowThresholds?.[fruit]);
+  if (!Number.isInteger(threshold) || threshold < 0) return;
+
+  data.settings.lowStockAlerted ||= {};
+  const available = availableAcrossAccounts(fruit);
+  const alreadyAlerted = Boolean(data.settings.lowStockAlerted[fruit]);
+
+  if (available <= threshold && !alreadyAlerted) {
+    data.settings.lowStockAlerted[fruit] = true;
+    saveData();
+    await log(guild, embed(
+      '⚠️ DAWN STORE | ESTOQUE BAIXO',
+      '**' + fruit + '** chegou a **' + available + '** unidade(s) disponível(is), no limite configurado de **' +
+        threshold + '**. Confira a reposição antes de aceitar novos pedidos.'
+    ));
+  } else if (available > threshold && alreadyAlerted) {
+    data.settings.lowStockAlerted[fruit] = false;
+    saveData();
+  }
+}
+
+function normalizeCouponCode(value) {
+  return String(value || '').trim().toUpperCase();
+}
+
+function activeCouponReservationCount(coupon) {
+  coupon.reservations ||= {};
+  for (const [orderId] of Object.entries(coupon.reservations)) {
+    const order = data.orders?.[orderId];
+    if (!order || order.status !== 'open' || order.couponCode !== coupon.code) {
+      delete coupon.reservations[orderId];
+    }
+  }
+  return Object.keys(coupon.reservations).length;
+}
+
+function releaseCouponReservation(order) {
+  if (!order?.couponCode) return;
+  const coupon = data.settings?.coupons?.[order.couponCode];
+  if (coupon?.reservations) delete coupon.reservations[order.id];
+}
+
+function redeemCouponForCompletedOrder(order) {
+  if (!order?.couponCode || order.couponRedeemedAt) return false;
+  const coupon = data.settings?.coupons?.[order.couponCode];
+  if (coupon) {
+    coupon.uses = Math.max(0, Number(coupon.uses) || 0) + 1;
+    coupon.reservations ||= {};
+    delete coupon.reservations[order.id];
+  }
+  order.couponRedeemedAt = new Date().toISOString();
+  return Boolean(coupon);
 }
 
 function auditActionLabel(action) {
@@ -1486,6 +1566,7 @@ function releaseOrder(orderId, reason, by = 'sistema') {
   order.cancelledBy = by;
   order.cancelReason = reason;
   order.cancelledAt = new Date().toISOString();
+  releaseCouponReservation(order);
 
   saveData();
 
@@ -1589,6 +1670,11 @@ async function openOrder(interaction, info) {
       loyaltyDiscountAmount: customerPrice.discountAmount,
       loyaltyTierAtOrder: customerPrice.tier.key,
       loyaltySpendAtOrder: loyaltySpendFor(user.id),
+      loyaltyPriceBeforeCoupon: customerPrice.finalPrice ?? savedPrice,
+      couponCode: null,
+      couponDiscountPercent: 0,
+      couponDiscountAmount: 0,
+      couponBasePrice: null,
       status: 'open',
       assignedTo: null,
       friendConfirmedAt: null,
@@ -1698,6 +1784,7 @@ async function openOrder(interaction, info) {
       order.messageId = message.id;
       saveData();
       await refreshQueueDisplays(guild);
+      for (const item of allocations) await checkLowStock(guild, item.fruit);
 
       await log(
         guild,
@@ -2892,7 +2979,47 @@ const commands = [
     .setDescription("Supervisor: importa compras antigas confirmadas")
     .addUserOption(o => o.setName("cliente").setDescription("Cliente").setRequired(true))
     .addNumberOption(o => o.setName("valor").setDescription("Valor em reais").setMinValue(0.01).setMaxValue(1000000).setRequired(true))
-    .addStringOption(o => o.setName("motivo").setDescription("Referência única da compra anterior").setMaxLength(150).setRequired(true))
+    .addStringOption(o => o.setName("motivo").setDescription("Referência única da compra anterior").setMaxLength(150).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("estoque-limite-baixo")
+    .setDescription("Configura alerta automático quando uma fruta ficar com pouco estoque")
+    .addStringOption(o => o.setName("fruta").setDescription("Fruta monitorada").setMaxLength(30).setRequired(true))
+    .addIntegerOption(o => o.setName("limite").setDescription("Alertar com este número disponível; 0 desativa").setMinValue(0).setMaxValue(10).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("historico-estoque")
+    .setDescription("Supervisor: consulta entradas e saídas recentes do inventário")
+    .addStringOption(o => o.setName("fruta").setDescription("Filtrar por fruta (opcional)").setMaxLength(30).setRequired(false))
+    .addIntegerOption(o => o.setName("quantidade").setDescription("Registros (1 a 15)").setMinValue(1).setMaxValue(15).setRequired(false)),
+
+  new SlashCommandBuilder()
+    .setName("historico-precos")
+    .setDescription("Consulta alterações recentes de preço de uma fruta")
+    .addStringOption(o => o.setName("fruta").setDescription("Fruta").setMaxLength(30).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("cupom-criar")
+    .setDescription("Supervisor: cria um cupom promocional")
+    .addStringOption(o => o.setName("codigo").setDescription("Código (3 a 20 letras, números ou hífen)").setMinLength(3).setMaxLength(20).setRequired(true))
+    .addIntegerOption(o => o.setName("desconto").setDescription("Desconto percentual (1 a 50%)").setMinValue(1).setMaxValue(50).setRequired(true))
+    .addIntegerOption(o => o.setName("usos").setDescription("Quantidade máxima de utilizações").setMinValue(1).setMaxValue(500).setRequired(true))
+    .addIntegerOption(o => o.setName("validade_horas").setDescription("Validade em horas (1 a 720)").setMinValue(1).setMaxValue(720).setRequired(true))
+    .addNumberOption(o => o.setName("pedido_minimo").setDescription("Valor mínimo do pedido (opcional)").setMinValue(0).setMaxValue(1000).setRequired(false)),
+
+  new SlashCommandBuilder()
+    .setName("cupom-aplicar")
+    .setDescription("Aplica um cupom ao seu pedido aberto neste ticket")
+    .addStringOption(o => o.setName("codigo").setDescription("Código do cupom").setMinLength(3).setMaxLength(20).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("cupom-desativar")
+    .setDescription("Supervisor: desativa um cupom")
+    .addStringOption(o => o.setName("codigo").setDescription("Código do cupom").setMinLength(3).setMaxLength(20).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("cupons")
+    .setDescription("Mostra cupons promocionais atualmente ativos")
 ];
 
 // =========================================================
@@ -3208,11 +3335,17 @@ async function handleOrderButton(interaction) {
         } else {
           delete data.inventories[item.account][item.fruit];
         }
+        recordStockMovement({
+          fruit: item.fruit, account: item.account, quantity: 1,
+          operation: 'Venda', source: 'Pedido concluído',
+          actorId: interaction.user.id, orderId
+        });
       }
 
       order.status = 'completed';
       order.completedBy = interaction.user.id;
       order.completedAt = new Date().toISOString();
+      redeemCouponForCompletedOrder(order);
       const loyaltyCredit = creditCompletedOrderToLoyalty(order);
 
       saveData();
@@ -3240,6 +3373,7 @@ async function handleOrderButton(interaction) {
         }).catch(error => console.error("Falha ao avisar cliente sobre fidelidade:", error.message));
       }
       await refreshQueueDisplays(interaction.guild);
+      for (const item of orderItems) await checkLowStock(interaction.guild, item.fruit);
 
       await interaction.channel.permissionOverwrites.edit(
         order.userId,
@@ -3303,10 +3437,12 @@ async function handleOrderButton(interaction) {
       order.status = 'cancelled';
       order.cancelledBy = interaction.user.id;
       order.cancelledAt = new Date().toISOString();
+      releaseCouponReservation(order);
 
       saveData();
       recordAudit(interaction.guild, 'order_cancelled', interaction.user.id, `Pedido ${orderId} cancelado.`, { orderId, targetId: order.userId, meta: { fruit: order.fruit } });
       await refreshQueueDisplays(interaction.guild);
+      for (const item of orderStockItems(order)) await checkLowStock(interaction.guild, item.fruit);
 
       await interaction.channel.permissionOverwrites.edit(
         order.userId,
@@ -4418,6 +4554,10 @@ client.on(Events.InteractionCreate, async interaction => {
       if (command === 'estoque-adicionar') {
         data.inventories[account][info.fruit] =
           current + quantity;
+        recordStockMovement({
+          fruit: info.fruit, account, quantity,
+          operation: 'Entrada', source, actorId: interaction.user.id
+        });
 
       } else {
         if (current - reservedUnits(account, info.fruit) < quantity) {
@@ -4434,6 +4574,10 @@ client.on(Events.InteractionCreate, async interaction => {
         } else {
           data.inventories[account][info.fruit] = next;
         }
+        recordStockMovement({
+          fruit: info.fruit, account, quantity,
+          operation: 'Saída manual', source: 'Ajuste manual', actorId: interaction.user.id
+        });
       }
 
       saveData();
@@ -4444,6 +4588,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (command === 'estoque-adicionar') {
         await announceNewStock(guild, info.fruit, quantity, source);
       }
+      await checkLowStock(guild, info.fruit);
 
       await log(
         guild,
@@ -4724,6 +4869,154 @@ client.on(Events.InteractionCreate, async interaction => {
       });
     }
 
+    if (command === 'estoque-limite-baixo') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({ content: '⛔ Apenas supervisores podem configurar alertas de estoque.', flags: MessageFlags.Ephemeral });
+      }
+      const info = fruitInfo(interaction.options.getString('fruta', true));
+      const limit = interaction.options.getInteger('limite', true);
+      if (!info) return await interaction.reply({ content: 'Fruta não encontrada.', flags: MessageFlags.Ephemeral });
+      data.settings.stockLowThresholds ||= {};
+      data.settings.lowStockAlerted ||= {};
+      if (limit === 0) {
+        delete data.settings.stockLowThresholds[info.fruit];
+        data.settings.lowStockAlerted[info.fruit] = false;
+        saveData();
+        return await interaction.reply({ content: '🔕 Monitoramento de estoque baixo desativado para **' + info.fruit + '**.', flags: MessageFlags.Ephemeral });
+      }
+      data.settings.stockLowThresholds[info.fruit] = limit;
+      data.settings.lowStockAlerted[info.fruit] = false;
+      saveData();
+      await checkLowStock(guild, info.fruit);
+      return await interaction.reply({ content: '✅ Alerta configurado: vou avisar a equipe quando **' + info.fruit + '** chegar a **' + limit + '** unidade(s) disponíveis ou menos. O aviso vai para o canal de logs.', flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'historico-estoque') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({ content: '⛔ Histórico de inventário disponível apenas para supervisores.', flags: MessageFlags.Ephemeral });
+      }
+      const fruitValue = interaction.options.getString('fruta');
+      const info = fruitValue ? fruitInfo(fruitValue) : null;
+      if (fruitValue && !info) return await interaction.reply({ content: 'Fruta não encontrada.', flags: MessageFlags.Ephemeral });
+      const amount = interaction.options.getInteger('quantidade') || 10;
+      const history = Array.isArray(data.settings.stockHistory) ? data.settings.stockHistory : [];
+      const entries = history.filter(entry => !info || entry.fruit === info.fruit).slice(0, amount);
+      const lines = entries.map(entry => {
+        const when = Date.parse(entry.createdAt);
+        const timestamp = Number.isFinite(when) ? '<t:' + Math.floor(when / 1000) + ':R>' : 'data indisponível';
+        const verb = entry.operation === 'Venda' ? '📤 Venda' : entry.operation === 'Entrada' ? '📥 Entrada' : '📦 Saída manual';
+        return verb + ' • **' + entry.fruit + '** ×' + entry.quantity + ' • ' + entry.account +
+          (entry.source ? ' • ' + entry.source : '') + (entry.orderId ? ' • Pedido ' + entry.orderId : '') + '\n' + timestamp;
+      });
+      return await interaction.reply({
+        embeds: [embed('📚 DAWN STORE | HISTÓRICO DE ESTOQUE', lines.length ? lines.join('\n\n').slice(0, 3900) : 'Ainda não há movimentações registradas nesta versão. As próximas entradas, saídas e vendas serão salvas aqui.')],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === 'historico-precos') {
+      const info = fruitInfo(interaction.options.getString('fruta', true));
+      if (!info) return await interaction.reply({ content: 'Fruta não encontrada.', flags: MessageFlags.Ephemeral });
+      const history = Array.isArray(data.settings.priceHistory?.[info.fruit]) ? data.settings.priceHistory[info.fruit] : [];
+      const lines = history.slice(0, 10).map(entry => {
+        const when = Date.parse(entry.createdAt);
+        const timestamp = Number.isFinite(when) ? '<t:' + Math.floor(when / 1000) + ':R>' : 'data indisponível';
+        return (entry.previousPrice ? money(entry.previousPrice) : 'Preço inicial') + ' → **' + money(entry.newPrice) + '** • ' + timestamp;
+      });
+      return await interaction.reply({
+        embeds: [embed('📈 DAWN STORE | HISTÓRICO DE PREÇOS', '**' + info.fruit + '** • Preço atual: **' + money(fruitPrice(info.fruit) || 0) + '**\n\n' + (lines.length ? lines.join('\n') : 'Ainda não há alterações registradas. As próximas mudanças serão exibidas aqui.'))],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === 'cupom-criar') {
+      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Apenas supervisores podem criar cupons.', flags: MessageFlags.Ephemeral });
+      const code = normalizeCouponCode(interaction.options.getString('codigo', true));
+      const percent = interaction.options.getInteger('desconto', true);
+      const maxUses = interaction.options.getInteger('usos', true);
+      const validityHours = interaction.options.getInteger('validade_horas', true);
+      const minOrder = roundMoney(interaction.options.getNumber('pedido_minimo') || 0);
+      if (!/^[A-Z0-9_-]{3,20}$/.test(code)) return await interaction.reply({ content: 'Código inválido. Use de 3 a 20 letras, números, hífen ou underline.', flags: MessageFlags.Ephemeral });
+      data.settings.coupons ||= {};
+      if (data.settings.coupons[code]) return await interaction.reply({ content: 'Esse código já existe. Desative o cupom antigo antes de reutilizar o nome.', flags: MessageFlags.Ephemeral });
+      data.settings.coupons[code] = {
+        code, percent, maxUses, uses: 0, minOrder,
+        createdAt: new Date().toISOString(),
+        expiresAt: new Date(Date.now() + validityHours * 60 * 60 * 1000).toISOString(),
+        createdBy: interaction.user.id,
+        active: true,
+        reservations: {}
+      };
+      saveData();
+      recordAudit(guild, 'coupon_created', interaction.user.id, 'Cupom ' + code + ' criado com ' + percent + '% de desconto.', { meta: { code, percent, maxUses, minOrder, validityHours } });
+      return await interaction.reply({ content: '🎟️ Cupom **' + code + '** criado: **' + percent + '% OFF**, até **' + maxUses + '** uso(s), válido por **' + validityHours + 'h**' + (minOrder ? ' • pedido mínimo ' + money(minOrder) : '') + '.', flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'cupom-desativar') {
+      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Apenas supervisores podem desativar cupons.', flags: MessageFlags.Ephemeral });
+      const code = normalizeCouponCode(interaction.options.getString('codigo', true));
+      const coupon = data.settings.coupons?.[code];
+      if (!coupon || !coupon.active) return await interaction.reply({ content: 'Cupom não encontrado ou já desativado.', flags: MessageFlags.Ephemeral });
+      coupon.active = false;
+      coupon.disabledAt = new Date().toISOString();
+      coupon.disabledBy = interaction.user.id;
+      saveData();
+      recordAudit(guild, 'coupon_disabled', interaction.user.id, 'Cupom ' + code + ' desativado.');
+      return await interaction.reply({ content: '🔕 Cupom **' + code + '** desativado. Pedidos que já o aplicaram mantêm a condição registrada; novas aplicações estão bloqueadas.', flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'cupons') {
+      const now = Date.now();
+      const coupons = Object.values(data.settings.coupons || {}).filter(coupon =>
+        coupon.active && Date.parse(coupon.expiresAt) > now && Number(coupon.uses || 0) < Number(coupon.maxUses || 0)
+      );
+      const lines = coupons.slice(0, 15).map(coupon =>
+        '🎟️ **' + coupon.code + '** — ' + coupon.percent + '% OFF • ' +
+        Math.max(0, coupon.maxUses - coupon.uses) + ' uso(s) restante(s)' +
+        (coupon.minOrder > 0 ? ' • mínimo ' + money(coupon.minOrder) : '') +
+        ' • expira <t:' + Math.floor(Date.parse(coupon.expiresAt) / 1000) + ':R>'
+      );
+      return await interaction.reply({
+        embeds: [embed('🎟️ DAWN STORE | CUPONS ATIVOS', lines.length ? lines.join('\n') + '\n\nUse **/cupom-aplicar** dentro do seu ticket aberto, antes da emissão do Pix.' : 'Não há cupons ativos neste momento.')],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === 'cupom-aplicar') {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      const code = normalizeCouponCode(interaction.options.getString('codigo', true));
+      const order = Object.values(data.orders).find(item =>
+        item.guildId === guild.id && item.channelId === interaction.channelId && item.status === 'open'
+      );
+      if (!order || order.userId !== interaction.user.id) return await interaction.editReply({ content: 'Abra seu ticket de compra e aplique o cupom nele. Só o dono do pedido pode usar este comando.' });
+      if (order.pixIssuedAt || order.pixPaidAt) return await interaction.editReply({ content: 'O cupom precisa ser aplicado antes da emissão da cobrança Pix.' });
+      if (order.couponCode) return await interaction.editReply({ content: 'Este pedido já possui o cupom **' + order.couponCode + '**. Só é permitido um cupom por pedido.' });
+      const coupon = data.settings.coupons?.[code];
+      if (!coupon || !coupon.active || Date.parse(coupon.expiresAt) <= Date.now()) return await interaction.editReply({ content: 'Cupom inválido, expirado ou desativado. Confira /cupons.' });
+      const reservations = activeCouponReservationCount(coupon);
+      if (Number(coupon.uses || 0) + reservations >= Number(coupon.maxUses || 0)) return await interaction.editReply({ content: 'Esse cupom já atingiu o limite de utilizações reservadas.' });
+      const subtotal = roundMoney(order.price);
+      if (subtotal < Number(coupon.minOrder || 0)) return await interaction.editReply({ content: 'Este cupom exige um pedido mínimo de **' + money(coupon.minOrder) + '**. Seu pedido está em **' + money(subtotal) + '**.' });
+      const discountAmount = roundMoney(subtotal * Number(coupon.percent) / 100);
+      if (discountAmount <= 0 || discountAmount >= subtotal) return await interaction.editReply({ content: 'Não foi possível calcular o desconto deste cupom.' });
+      order.couponCode = code;
+      order.couponDiscountPercent = coupon.percent;
+      order.couponDiscountAmount = discountAmount;
+      order.couponBasePrice = subtotal;
+      order.price = roundMoney(subtotal - discountAmount);
+      coupon.reservations ||= {};
+      coupon.reservations[order.id] = { userId: order.userId, createdAt: new Date().toISOString() };
+      saveData();
+      const orderMessage = order.messageId ? await interaction.channel.messages.fetch(order.messageId).catch(() => null) : null;
+      if (orderMessage) await orderMessage.edit({ embeds: [buildOrderEmbed(order)] }).catch(() => {});
+      await interaction.channel.send({
+        content: '🎟️ <@' + order.userId + '> aplicou o cupom **' + code + '**: **' + coupon.percent + '% OFF**. Novo total: **' + money(order.price) + '**.',
+        allowedMentions: { users: [order.userId] }
+      }).catch(() => {});
+      recordAudit(guild, 'coupon_applied', interaction.user.id, 'Cupom ' + code + ' aplicado ao pedido ' + order.id + '.', { orderId: order.id, targetId: order.userId, meta: { code, discountAmount, finalPrice: order.price } });
+      return await interaction.editReply({ content: '✅ Cupom aplicado! Você economizou **' + money(discountAmount) + '**. Novo total: **' + money(order.price) + '**.' });
+    }
+
     if (command === 'preco-definir') {
       if (!member || !isOrderManager(member)) {
         return await interaction.reply({ content: '⛔ Apenas supervisores podem alterar preços.', flags: MessageFlags.Ephemeral });
@@ -4736,6 +5029,7 @@ client.on(Events.InteractionCreate, async interaction => {
       if (info.fruit === 'Control' && value < 35) return await interaction.reply({ content: 'A Control precisa custar pelo menos R$ 35.', flags: MessageFlags.Ephemeral });
       const previousPrice = fruitPrice(info.fruit);
       data.prices[info.fruit] = value;
+      recordPriceMovement({ fruit: info.fruit, previousPrice, newPrice: value, actorId: interaction.user.id });
       saveData();
       recordAudit(guild, 'price_updated', interaction.user.id, `${info.fruit}: ${previousPrice ? money(previousPrice) : 'sem preço'} → ${money(value)}.`, { meta: { fruit: info.fruit, previousPrice: previousPrice || null, value } });
       await log(guild, embed('💰 PREÇO ATUALIZADO', `${info.fruit}: **${money(value)}** definido por <@${interaction.user.id}>.`));
