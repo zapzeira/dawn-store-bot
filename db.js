@@ -61,6 +61,7 @@ function defaultDb() {
       queueTimeZone: 'America/Sao_Paulo',
       performanceChannelId: null,
       communityChannelId: null,
+      newStockChannelId: null,
       themeMode: 'auto'
     }
   };
