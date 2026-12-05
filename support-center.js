@@ -170,6 +170,57 @@ function addSupportTag(db, ticketId, actorId, tag) {
   return ticket;
 }
 
+function getSupportNotes(db, ticketId) {
+  const ticket = requireTicket(db, ticketId);
+  return [...(ticket.notes || [])];
+}
+
+function transferSupportTicket(db, ticketId, actorId, targetId, roleName = 'Suporte') {
+  const ticket = requireTicket(db, ticketId);
+  if (ticket.status !== 'open') throw new Error('O ticket não está aberto.');
+  if (!String(targetId || '').trim()) throw new TypeError('Atendente de destino inválido.');
+  ticket.previousAssignee = ticket.assignedTo || null;
+  ticket.assignedTo = String(targetId);
+  ticket.assignedRole = String(roleName).slice(0, 80);
+  ticket.updatedAt = new Date().toISOString();
+  appendHistory(ticket, 'transferred', actorId, 'Atendimento transferido para ' + ticket.assignedRole + ' (' + targetId + ').');
+  return ticket;
+}
+
+function rateSupportTicket(db, ticketId, actorId, score, comment = '') {
+  const ticket = requireTicket(db, ticketId);
+  const value = Number(score);
+  if (String(actorId) !== ticket.userId) throw new Error('Somente o cliente que abriu o ticket pode avaliar.');
+  if (ticket.status !== 'resolved') throw new Error('O atendimento precisa estar resolvido para receber avaliação.');
+  if (ticket.rating) throw new Error('Este atendimento já foi avaliado.');
+  if (!Number.isInteger(value) || value < 1 || value > 5) throw new TypeError('A nota deve ficar entre 1 e 5.');
+  ticket.rating = {
+    score: value,
+    comment: String(comment || '').trim().slice(0, 500),
+    createdAt: new Date().toISOString()
+  };
+  ticket.updatedAt = ticket.rating.createdAt;
+  appendHistory(ticket, 'customer_rated', actorId, 'Cliente avaliou o atendimento com ' + value + '/5.');
+  return ticket.rating;
+}
+
+function isSupportTicketOverdue(ticket, slaMinutes = 60, now = Date.now()) {
+  if (!ticket || ticket.status !== 'open') return false;
+  const created = Date.parse(ticket.createdAt || '');
+  const sla = Number(slaMinutes);
+  return Number.isFinite(created) && Number.isFinite(sla) && sla > 0 && now - created > sla * 60000;
+}
+
+function setSupportSla(db, minutes) {
+  const value = Number(minutes);
+  if (!Number.isInteger(value) || value < 5 || value > 1440) {
+    throw new TypeError('O SLA deve ser um número inteiro entre 5 e 1440 minutos.');
+  }
+  if (!db.settings || typeof db.settings !== 'object' || Array.isArray(db.settings)) db.settings = {};
+  db.settings.supportSlaMinutes = value;
+  return value;
+}
+
 function listOpenSupportTickets(db, guildId, queue = null) {
   return Object.values(ensureSupportTickets(db))
     .filter(ticket => ticket.guildId === String(guildId) && ticket.status === 'open' && (!queue || ticket.queue === queue))
@@ -235,7 +286,14 @@ function summarizeSupportTickets(db, guildId) {
     waitingGeneral: open.filter(ticket => ticket.queue === 'geral' && !ticket.assignedTo).length,
     urgent: open.filter(ticket => ticket.priority === 'urgente').length,
     high: open.filter(ticket => ticket.priority === 'alta').length,
-    assigned: open.filter(ticket => ticket.assignedTo).length
+    assigned: open.filter(ticket => ticket.assignedTo).length,
+    overdue: open.filter(ticket => isSupportTicketOverdue(ticket, db.settings?.supportSlaMinutes || 60)).length,
+    averageResolutionMinutes: resolved.length
+      ? resolved.reduce((sum, ticket) => sum + Math.max(0, (Date.parse(ticket.resolvedAt) - Date.parse(ticket.createdAt)) / 60000), 0) / resolved.length
+      : null,
+    averageRating: all.filter(ticket => Number.isInteger(ticket.rating?.score) && ticket.rating.score >= 1 && ticket.rating.score <= 5).length
+      ? all.filter(ticket => Number.isInteger(ticket.rating?.score) && ticket.rating.score >= 1 && ticket.rating.score <= 5).reduce((sum, ticket) => sum + ticket.rating.score, 0) / all.filter(ticket => Number.isInteger(ticket.rating?.score) && ticket.rating.score >= 1 && ticket.rating.score <= 5).length
+      : null
   };
 }
 
@@ -252,6 +310,11 @@ module.exports = {
   addSupportNote,
   setSupportPriority,
   addSupportTag,
+  getSupportNotes,
+  transferSupportTicket,
+  rateSupportTicket,
+  isSupportTicketOverdue,
+  setSupportSla,
   requestSupportGeneral,
   listSupportGeneralRequests,
   decideSupportGeneralRequest,
