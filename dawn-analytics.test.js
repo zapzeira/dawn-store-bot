@@ -6,6 +6,7 @@ const { summarizeStaffPerformance } = require('./dawn-analytics');
 
 test('counts support assignments, resolutions, escalations and reopenings', () => {
   const db = {
+    ratings: [{ staffId: 's1', score: 5, createdAt: '2026-12-05T10:08:00.000Z' }],
     auditLogs: [
       { action: 'support_ticket_claimed', actorId: 's1', createdAt: '2026-12-05T10:00:00.000Z' },
       { action: 'support_ticket_resolved', actorId: 's1', createdAt: '2026-12-05T10:05:00.000Z' },
@@ -23,4 +24,6 @@ test('counts support assignments, resolutions, escalations and reopenings', () =
   assert.equal(agent.supportResolved, 1);
   assert.equal(agent.supportReopened, 1);
   assert.equal(lead.supportEscalated, 1);
+  assert.equal(agent.averageRating, 5);
+  assert.equal(agent.ratingCount, 1);
 });
