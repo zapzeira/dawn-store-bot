@@ -30,14 +30,14 @@ O comando `/loja` continua disponível para consultar o catálogo individualment
 
 O bot aceita:
 - `STORE_BANNER_URL`: URL HTTPS de um banner público da DAWN STORE.
-- `FRUIT_IMAGES_JSON`: objeto JSON com URLs de imagens por fruta, por exemplo:
+- O bot já traz miniaturas padrão para Control, Gas, Spirit, Shadow, Venom, Tiger, Dragon e Buddha.\n- `FRUIT_IMAGES_JSON`: permite substituir essas imagens ou adicionar URLs para outras frutas, por exemplo:
 
 ```env
 STORE_BANNER_URL=https://seu-dominio.com/dawn-banner.png
 FRUIT_IMAGES_JSON={"Dragon":"https://seu-dominio.com/dragon.png","Tiger":"https://seu-dominio.com/tiger.png","Control":"https://seu-dominio.com/control.png"}
 ```
 
-As imagens individuais aparecem como miniatura nos pedidos. Deixe os campos vazios se ainda não tiver URLs públicas. Não coloque arquivos privados nem tokens nesses campos.
+As imagens individuais aparecem como miniatura nos pedidos. As oito miniaturas padrão funcionam sem alterar o `.env`; deixe os campos vazios se ainda não tiver um banner próprio. Não coloque arquivos privados nem tokens nesses campos.
 
 ## Pix
 
