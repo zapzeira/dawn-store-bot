@@ -38,6 +38,23 @@ Os canais de funcionamento e entregas são **privados para a equipe**. Ao config
 
 Esses canais internos não recebem transcrições de tickets e não são visíveis para clientes.
 
+## Evidências criptografadas dos tickets
+
+O bot pode registrar mensagens de tickets de venda para auditoria da STAFF. O conteúdo é criptografado em repouso com AES-256-GCM e cada evento é encadeado com HMAC-SHA-256 para detectar alterações no arquivo.
+
+### Ativação
+1. Gere uma chave de 32 bytes no terminal: `openssl rand -hex 32`.
+2. Coloque o resultado na variável `TICKET_EVIDENCE_KEY` do arquivo `.env` (ou nos segredos de ambiente do Codespaces).
+3. Nunca compartilhe essa chave nem a envie ao GitHub. Faça uma cópia segura dela: sem a chave, os registros antigos não poderão ser descriptografados.
+4. Atualize e reinicie o bot. O aviso do ticket informa quando a gravação criptografada está ativa.
+
+### Uso pela STAFF
+Use `/evidencia-ticket pedido:ID_DO_PEDIDO`. O bot valida a cadeia criptográfica e entrega o arquivo de histórico somente ao funcionário que executou o comando, em uma resposta privada.
+
+O registro cobre mensagens de texto e mensagens do bot nos tickets de venda, além de versões editadas e eventos de exclusão observados depois da ativação. Registra nome, tipo, tamanho e URL dos anexos; não copia o conteúdo binário dos arquivos. Mensagens enviadas enquanto o bot estiver offline e respostas efêmeras do Discord não podem ser capturadas. O Discord também não informa ao bot quem executou a exclusão de uma mensagem.
+
+O histórico é uma trilha técnica de auditoria, não uma certificação jurídica nem uma prova de identidade civil. Informe os clientes no próprio ticket que as mensagens são registradas para segurança e auditoria.
+
 ## Imagens da loja
 
 O bot aceita:
