@@ -281,6 +281,13 @@ function norm(value) {
     .trim();
 }
 
+function findTextChannelByName(guild, name) {
+  const wanted = norm(name);
+  return guild.channels.cache.find(channel =>
+    channel.type === ChannelType.GuildText && norm(channel.name) === wanted
+  ) || null;
+}
+
 function findRole(guild, key) {
   const names = ROLE_ALIASES[key] || [];
   const roles = [...guild.roles.cache.values()];
