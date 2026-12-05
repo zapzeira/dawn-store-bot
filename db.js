@@ -11,9 +11,9 @@ const DATA_FILE = path.join(ROOT, 'store-data.json');
 const TMP_FILE = `${DATA_FILE}.tmp`;
 const BACKUP_DIR = path.join(ROOT, 'backups');
 
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const ACCOUNTS = ['Conta 1', 'Conta 2'];
-const OBJECT_KEYS = ['inventories', 'prices', 'orders', 'watchers', 'settings', 'formSessions'];
+const OBJECT_KEYS = ['inventories', 'prices', 'orders', 'watchers', 'settings', 'formSessions', 'supportTickets'];
 const ARRAY_KEYS = [
   'reports',
   'staffHistory',
@@ -56,6 +56,7 @@ function defaultDb() {
     suggestions: [],
     applications: [],
     formSessions: {},
+    supportTickets: {},
     settings: {
       staffLogChannelId: null,
       logChannelId: null,
