@@ -2102,7 +2102,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName('publicar-regras')
-    .setDescription('Publica as regras resumidas da DAWN STORE')
+    .setDescription('Publica as 6 regras oficiais da DAWN STORE')
     .addChannelOption(o => o.setName('canal').setDescription('Canal para publicar; por padrão, o canal atual').addChannelTypes(ChannelType.GuildText).setRequired(false)),
 
   new SlashCommandBuilder()
