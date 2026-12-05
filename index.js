@@ -3002,18 +3002,18 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName('configurar-desempenho')
-    .setDescription('Define o canal público de funcionamento da loja')
-    .addChannelOption(o => o.setName('canal').setDescription('Canal público somente leitura para eventos dos pedidos').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+    .setDescription('Define o canal interno de funcionamento para a STAFF')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal privado de eventos dos pedidos para a equipe').addChannelTypes(ChannelType.GuildText).setRequired(true)),
 
   new SlashCommandBuilder()
     .setName('configurar-funcionamento')
-    .setDescription('Define o canal público de funcionamento da loja')
-    .addChannelOption(o => o.setName('canal').setDescription('Canal público somente leitura para eventos dos pedidos').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+    .setDescription('Define o canal interno de funcionamento para a STAFF')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal privado de eventos dos pedidos para a equipe').addChannelTypes(ChannelType.GuildText).setRequired(true)),
 
   new SlashCommandBuilder()
     .setName('configurar-entregas')
-    .setDescription('Define o canal que registra somente pedidos entregues')
-    .addChannelOption(o => o.setName('canal').setDescription('Canal público somente leitura de entregas concluídas').addChannelTypes(ChannelType.GuildText).setRequired(true)),
+    .setDescription('Define o canal interno de entregas concluídas para a STAFF')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal privado de entregas concluídas para a equipe').addChannelTypes(ChannelType.GuildText).setRequired(true)),
 
   new SlashCommandBuilder()
     .setName('status-canais')
