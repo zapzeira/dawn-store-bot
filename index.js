@@ -1055,6 +1055,66 @@ function recordAudit(guild, action, actorId, details, options = {}) {
   return entry;
 }
 
+async function configureStaffOnlyChannel(guild, channel, purpose = 'registros internos da equipe') {
+  if (!channel || channel.type !== ChannelType.GuildText) {
+    throw new Error('Selecione um canal de texto do servidor.');
+  }
+
+  await guild.roles.fetch().catch(() => {});
+  const botMember = await guild.members.fetchMe();
+  const permissions = channel.permissionsFor(botMember);
+  if (!permissions?.has(PermissionFlagsBits.ManageChannels)) {
+    throw new Error('O bot precisa da permissão Gerenciar Canais para tornar este canal privado para a equipe.');
+  }
+
+  // Todos os cargos oficiais da equipe podem consultar e conversar no canal.
+  const staffRoles = Object.keys(ROLE_ALIASES)
+    .map(key => findRole(guild, key))
+    .filter(Boolean);
+
+  const staffPermissions = [
+    PermissionFlagsBits.ViewChannel,
+    PermissionFlagsBits.ReadMessageHistory,
+    PermissionFlagsBits.SendMessages,
+    PermissionFlagsBits.SendMessagesInThreads
+  ];
+
+  const overwrites = [
+    {
+      id: guild.roles.everyone.id,
+      deny: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.SendMessagesInThreads
+      ]
+    },
+    ...staffRoles.map(role => ({ id: role.id, allow: staffPermissions })),
+    {
+      id: guild.ownerId,
+      allow: staffPermissions
+    },
+    {
+      id: client.user.id,
+      allow: [
+        PermissionFlagsBits.ViewChannel,
+        PermissionFlagsBits.ReadMessageHistory,
+        PermissionFlagsBits.SendMessages,
+        PermissionFlagsBits.SendMessagesInThreads,
+        PermissionFlagsBits.EmbedLinks,
+        PermissionFlagsBits.AttachFiles,
+        PermissionFlagsBits.ManageMessages
+      ]
+    }
+  ];
+
+  const uniqueOverwrites = [...new Map(overwrites.map(item => [item.id, item])).values()];
+  await channel.permissionOverwrites.set(
+    uniqueOverwrites,
+    `DAWN STORE: restringir canal de ${purpose} somente à equipe`
+  );
+}
+
 async function configurePublicReadOnlyChannel(guild, channel, purpose = 'auditoria e avisos') {
   if (!channel || channel.type !== ChannelType.GuildText) {
     throw new Error('Selecione um canal de texto do servidor.');
@@ -3633,7 +3693,31 @@ client.once(Events.ClientReady, async bot => {
     console.error('❌ Erro ao registrar comandos:', error);
   }
 
-  // Mantém o painel público sincronizado em segundo plano sem alterar pedidos ou inventário.
+  // Corrige automaticamente as permissões dos canais de eventos que já estavam salvos.
+  const configuredGuild = bot.guilds.cache.get(GUILD_ID)
+    || await bot.guilds.fetch(GUILD_ID).catch(() => null);
+  if (configuredGuild) {
+    for (const [channelId, purpose] of [
+      [data.settings?.performanceChannelId, 'funcionamento da loja'],
+      [data.settings?.deliveryChannelId, 'entregas concluídas']
+    ]) {
+      if (!channelId) continue;
+      const channel = configuredGuild.channels.cache.get(channelId)
+        || await configuredGuild.channels.fetch(channelId).catch(() => null);
+      if (!channel) {
+        console.error(`Canal de ${purpose} salvo não encontrado: ${channelId}`);
+        continue;
+      }
+      try {
+        await configureStaffOnlyChannel(configuredGuild, channel, purpose);
+        console.log(`🔒 Canal de ${purpose} atualizado para acesso exclusivo da STAFF: #${channel.name}`);
+      } catch (error) {
+        console.error(`Falha ao restringir o canal de ${purpose} à STAFF:`, error.message);
+      }
+    }
+  }
+
+  // Mantém o painel público da loja sincronizado sem alterar pedidos ou inventário.
   const storePanelTimer = setInterval(() => {
     const guild = bot.guilds.cache.get(GUILD_ID);
     if (guild) {
@@ -4768,9 +4852,9 @@ client.on(Events.InteractionCreate, async interaction => {
       const show = id => id ? `<#${id}>` : '❌ Não configurado';
       return await interaction.reply({
         content:
-          '**📋 CANAIS DA DAWN STORE**\\n' +
-          `🛷 Entregas: ${show(data.settings?.deliveryChannelId)}\\n` +
-          `🎅 Funcionamento: ${show(data.settings?.performanceChannelId)}\\n` +
+          '**📋 CANAIS DA DAWN STORE**\n' +
+          `🛷 Entregas (STAFF): ${show(data.settings?.deliveryChannelId)}\n` +
+          `🎅 Funcionamento (STAFF): ${show(data.settings?.performanceChannelId)}\n` +
           `🔒 Logs internos: ${show(getLogChannelId(data))}`,
         flags: MessageFlags.Ephemeral
       });
@@ -4782,14 +4866,14 @@ client.on(Events.InteractionCreate, async interaction => {
         return await interaction.reply({ content: '❌ O canal de funcionamento precisa ser diferente do canal de entregas.', flags: MessageFlags.Ephemeral });
       }
       try {
-        await configurePublicReadOnlyChannel(guild, channel, 'funcionamento da loja');
+        await configureStaffOnlyChannel(guild, channel, 'funcionamento da loja');
       } catch (error) {
-        return await interaction.reply({ content: `❌ Não consegui configurar o canal: ${error.message}`, flags: MessageFlags.Ephemeral });
+        return await interaction.reply({ content: `❌ Não consegui restringir o canal à equipe: ${error.message}`, flags: MessageFlags.Ephemeral });
       }
       data.settings.performanceChannelId = channel.id;
       saveData();
-      recordAudit(guild, 'performance_channel_set', interaction.user.id, `Canal público de funcionamento configurado: #${channel.name}.`);
-      return await interaction.reply({ content: `${channel} agora é **público para todos** e somente leitura. Ele receberá somente: novo pedido, amizade confirmada, Pix conferido e pedido cancelado.`, flags: MessageFlags.Ephemeral });
+      recordAudit(guild, 'performance_channel_set', interaction.user.id, `Canal interno de funcionamento configurado: #${channel.name}.`);
+      return await interaction.reply({ content: `${channel} agora é **privado para a STAFF**. Somente os cargos oficiais da equipe, o dono e o bot podem ver o canal. Ele receberá: novo pedido, amizade confirmada, Pix conferido e pedido cancelado.`, flags: MessageFlags.Ephemeral });
     }
 
     if (command === 'configurar-entregas') {
@@ -4798,14 +4882,14 @@ client.on(Events.InteractionCreate, async interaction => {
         return await interaction.reply({ content: '❌ O canal de entregas precisa ser diferente do canal de funcionamento.', flags: MessageFlags.Ephemeral });
       }
       try {
-        await configurePublicReadOnlyChannel(guild, channel, 'entregas concluídas');
+        await configureStaffOnlyChannel(guild, channel, 'entregas concluídas');
       } catch (error) {
-        return await interaction.reply({ content: `❌ Não consegui configurar o canal: ${error.message}`, flags: MessageFlags.Ephemeral });
+        return await interaction.reply({ content: `❌ Não consegui restringir o canal à equipe: ${error.message}`, flags: MessageFlags.Ephemeral });
       }
       data.settings.deliveryChannelId = channel.id;
       saveData();
-      recordAudit(guild, 'delivery_channel_set', interaction.user.id, `Canal de entregas configurado: #${channel.name}.`);
-      return await interaction.reply({ content: `${channel} agora é **público para todos** e somente leitura. Ele receberá uma mensagem apenas quando a equipe confirmar que a troca foi concluída e a fruta foi entregue ao cliente.`, flags: MessageFlags.Ephemeral });
+      recordAudit(guild, 'delivery_channel_set', interaction.user.id, `Canal interno de entregas configurado: #${channel.name}.`);
+      return await interaction.reply({ content: `${channel} agora é **privado para a STAFF**. Somente os cargos oficiais da equipe, o dono e o bot podem ver o canal. Ele receberá mensagens apenas quando a troca for confirmada como entregue ao cliente.`, flags: MessageFlags.Ephemeral });
     }
 
     if (command === 'configurar-comunidade') {
