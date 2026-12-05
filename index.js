@@ -36,7 +36,8 @@ const {
 const {
   createSupportTicket, getOpenSupportTicketByUser, getSupportTicketByChannel,
   assignSupportTicket, escalateSupportTicket, resolveSupportTicket,
-  reopenSupportTicket, addSupportNote, addSupportTag, setSupportPriority,
+  reopenSupportTicket, addSupportNote, addSupportTag, getSupportNotes, transferSupportTicket,
+  rateSupportTicket, isSupportTicketOverdue, setSupportSla, setSupportPriority,
   requestSupportGeneral, listSupportGeneralRequests, decideSupportGeneralRequest,
   listOpenSupportTickets, summarizeSupportTickets
 } = require('./support-center');
@@ -3568,6 +3569,17 @@ const commands = [
   new SlashCommandBuilder()
     .setName('suporte-historico')
     .setDescription('Consulta o histórico de ações do ticket atual'),
+  new SlashCommandBuilder()
+    .setName('suporte-notas')
+    .setDescription('Lista as notas internas e privadas do ticket atual'),
+  new SlashCommandBuilder()
+    .setName('suporte-transferir')
+    .setDescription('Transfere o atendimento para outro membro do suporte')
+    .addUserOption(o => o.setName('membro').setDescription('Novo responsável do atendimento').setRequired(true)),
+  new SlashCommandBuilder()
+    .setName('suporte-sla')
+    .setDescription('Define o prazo de atendimento do suporte em minutos')
+    .addIntegerOption(o => o.setName('minutos').setDescription('Prazo entre 5 e 1440 minutos').setMinValue(5).setMaxValue(1440).setRequired(true)),
   new SlashCommandBuilder()
     .setName("fidelidade")
     .setDescription("Consulta seu total acumulado, nível e desconto do Clube DAWN"),
