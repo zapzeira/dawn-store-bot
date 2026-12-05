@@ -896,7 +896,11 @@ async function log(guild, messageEmbed) {
   // O canal interno de logs nunca deve se sobrepor aos feeds públicos.
   const publicChannelIds = [
     data.settings?.performanceChannelId,
-    data.settings?.deliveryChannelId
+    data.settings?.deliveryChannelId,
+    data.settings?.doubtsChannelId,
+    data.settings?.newStockChannelId,
+    data.settings?.communityChannelId,
+    data.settings?.storePanelChannelId
   ].filter(Boolean);
   if (publicChannelIds.includes(channel.id)) {
     console.warn('Canal de logs internos aponta para um canal público; envio geral bloqueado para preservar os feeds.');
@@ -4798,7 +4802,8 @@ client.on(Events.InteractionCreate, async interaction => {
       saveData();
       recordAudit(guild, 'support_general_requested', member.id, 'Solicitação voluntária para Suporte Geral enviada.', { targetId: member.id, meta: { requestId: request.id } });
       const destination = staffLogChannel(guild);
-      if (destination?.isTextBased()) {
+      const publicIds = [data.settings?.performanceChannelId, data.settings?.deliveryChannelId, data.settings?.doubtsChannelId, data.settings?.newStockChannelId, data.settings?.communityChannelId, data.settings?.storePanelChannelId].filter(Boolean);
+      if (destination?.isTextBased() && !publicIds.includes(destination.id)) {
         await destination.send({
           content: generalRole ? '<@&' + generalRole.id + '>' : '',
           embeds: [embed('📨 SOLICITAÇÃO VOLUNTÁRIA | SUPORTE GERAL',
