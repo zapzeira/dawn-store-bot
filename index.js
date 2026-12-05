@@ -2956,6 +2956,10 @@ const commands = [
     .addChannelOption(o => o.setName('canal').setDescription('Canal público somente leitura de entregas concluídas').addChannelTypes(ChannelType.GuildText).setRequired(true)),
 
   new SlashCommandBuilder()
+    .setName('status-canais')
+    .setDescription('Mostra os canais configurados para funcionamento e entregas'),
+
+  new SlashCommandBuilder()
     .setName('configurar-comunidade')
     .setDescription('Define o canal público de eventos e sugestões')
     .addChannelOption(o => o.setName('canal').setDescription('Canal da comunidade').addChannelTypes(ChannelType.GuildText).setRequired(true)),
@@ -4753,6 +4757,21 @@ client.on(Events.InteractionCreate, async interaction => {
     if (command === 'tema-loja' && (!member || !isAdminOrAbove(member))) {
       return await interaction.reply({
         content: '⛔ Este painel é restrito a Supervisor Admin e cargos acima.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === 'status-canais') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({ content: '⛔ Somente o dono, administradores e supervisores podem consultar esta configuração.', flags: MessageFlags.Ephemeral });
+      }
+      const show = id => id ? `<#${id}>` : '❌ Não configurado';
+      return await interaction.reply({
+        content:
+          '**📋 CANAIS DA DAWN STORE**\\n' +
+          `🛷 Entregas: ${show(data.settings?.deliveryChannelId)}\\n` +
+          `🎅 Funcionamento: ${show(data.settings?.performanceChannelId)}\\n` +
+          `🔒 Logs internos: ${show(getLogChannelId(data))}`,
         flags: MessageFlags.Ephemeral
       });
     }
