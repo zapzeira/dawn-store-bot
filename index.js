@@ -1265,9 +1265,13 @@ async function applySupportTicketPermissions(guild, channel, ticket) {
 
 function buildSupportTicketControls(ticket) {
   if (ticket.status === 'resolved') {
-    return [new ActionRowBuilder().addComponents(
+    const rows = [new ActionRowBuilder().addComponents(
       new ButtonBuilder().setCustomId('support:reopen:' + ticket.id).setLabel('Reabrir atendimento').setEmoji('↩️').setStyle(ButtonStyle.Primary)
     )];
+    if (!ticket.rating) rows.push(new ActionRowBuilder().addComponents(...[1, 2, 3, 4, 5].map(score => new ButtonBuilder()
+      .setCustomId('support:rate:' + ticket.id + ':' + score).setLabel(String(score)).setEmoji('⭐')
+      .setStyle(score >= 4 ? ButtonStyle.Success : score === 3 ? ButtonStyle.Secondary : ButtonStyle.Danger))));
+    return rows;
   }
   return [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('support:claim:' + ticket.id).setLabel('Assumir').setEmoji('🙋').setStyle(ButtonStyle.Primary),
@@ -1279,7 +1283,11 @@ function buildSupportTicketControls(ticket) {
 function buildSupportTicketEmbed(ticket) {
   const queueLabel = ticket.queue === 'geral' ? 'Suporte Geral' : 'Suporte de Dúvidas';
   const priorityLabel = ticket.priority === 'urgente' ? '🔴 Urgente' : ticket.priority === 'alta' ? '🟠 Alta' : '🟢 Normal';
-  const statusLabel = ticket.status === 'resolved' ? '✅ Resolvido' : '🟡 Em atendimento';
+  const slaMinutes = Number(data.settings?.supportSlaMinutes) || 60;
+  const overdue = isSupportTicketOverdue(ticket, slaMinutes);
+  const statusLabel = ticket.status === 'resolved' ? '✅ Resolvido' : overdue ? '🔴 Fora do prazo (' + slaMinutes + ' min)' : '🟢 Dentro do prazo (' + slaMinutes + ' min)';
+  const tagLabel = ticket.tags?.length ? '\n**Etiquetas:** ' + ticket.tags.join(', ') : '';
+  const ratingLabel = ticket.rating ? '\n**Avaliação:** ' + ticket.rating.score + '/5 ⭐' : '';
   return embed('🎄 DAWN STORE | TICKET DE SUPORTE',
     '**Protocolo:** ' + ticket.id + '\n' +
     '**Cliente:** <@' + ticket.userId + '>\n' +
@@ -1288,6 +1296,7 @@ function buildSupportTicketEmbed(ticket) {
     '**Prioridade:** ' + priorityLabel + '\n' +
     '**Status:** ' + statusLabel + '\n' +
     '**Responsável:** ' + (ticket.assignedTo ? '<@' + ticket.assignedTo + '> (' + (ticket.assignedRole || 'Suporte') + ')' : 'Aguardando alguém assumir') +
+    tagLabel + ratingLabel +
     (ticket.robloxUsername ? '\n**Roblox:** ' + ticket.robloxUsername : '') +
     '\n\n**Descrição enviada pelo cliente**\n' + ticket.description +
     '\n\n🔐 **Segurança:** ' + (isTicketEvidenceEnabled()
@@ -1392,12 +1401,30 @@ async function handleSupportOpenButton(interaction) {
 }
 
 async function handleSupportButton(interaction) {
-  const [, action, ticketId] = interaction.customId.split(':');
+  const [, action, ticketId, scoreValue] = interaction.customId.split(':');
   const ticket = data.supportTickets?.[ticketId];
   if (!ticket || ticket.guildId !== interaction.guildId || ticket.channelId !== interaction.channelId) {
     return await interaction.reply({ content: 'Ticket de suporte não encontrado neste canal.', flags: MessageFlags.Ephemeral });
   }
   const actor = await interaction.guild.members.fetch(interaction.user.id);
+  if (action === 'rate') {
+    if (interaction.user.id !== ticket.userId) return await interaction.reply({ content: 'Somente o cliente que abriu o atendimento pode avaliar.', flags: MessageFlags.Ephemeral });
+    try {
+      const rating = rateSupportTicket(data, ticketId, interaction.user.id, Number(scoreValue), '');
+      const staffId = ticket.resolvedBy || ticket.assignedTo;
+      if (staffId) {
+        data.ratings ||= [];
+        data.ratings.push({ staffId, score: rating.score, createdAt: rating.createdAt, supportTicketId: ticket.id, type: 'support' });
+        if (data.ratings.length > 5000) data.ratings.splice(0, data.ratings.length - 5000);
+      }
+      saveData();
+      recordAudit(interaction.guild, 'support_ticket_rated', interaction.user.id, 'Cliente avaliou o ticket ' + ticket.id + ' com ' + rating.score + '/5.', { targetId: staffId || ticket.userId, meta: { ticketId: ticket.id, score: rating.score } });
+      await interaction.message.edit({ embeds: [buildSupportTicketEmbed(ticket)], components: buildSupportTicketControls(ticket) }).catch(() => {});
+      return await interaction.reply({ content: '⭐ Obrigado pela avaliação! Você deu **' + rating.score + '/5** para este atendimento.', flags: MessageFlags.Ephemeral });
+    } catch (error) {
+      return await interaction.reply({ content: 'ℹ️ ' + error.message, flags: MessageFlags.Ephemeral });
+    }
+  }
   if (action === 'reopen') {
     if (interaction.user.id !== ticket.userId && !isSupportStaff(actor)) {
       return await interaction.reply({ content: 'Somente o cliente ou a equipe de suporte pode reabrir este atendimento.', flags: MessageFlags.Ephemeral });
