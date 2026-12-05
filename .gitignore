@@ -15,3 +15,6 @@ store-data.json.tmp
 store-data.json.*
 tickets.json
 backups/
+
+ticket-evidence.jsonl
+ticket-evidence.jsonl.tmp
