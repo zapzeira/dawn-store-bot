@@ -2559,10 +2559,13 @@ async function requestOrderClosure(guild, channel, member, actorId, order) {
   order.closeRequestedAt = new Date().toISOString();
   saveData();
   try {
+    const closureMessage = order.userId === actorId
+      ? `🔒 <@${order.userId}>, o atendimento foi encerrado.\n\n**Deseja excluir este ticket?** Somente você pode escolher:`
+      : `🔒 <@${order.userId}>, o atendimento foi encerrado por <@${actorId}>.\n\n**Deseja excluir este ticket?** Somente você pode escolher:`;
     await channel.send({
-      content: `🔒 <@${order.userId}>, o atendimento foi encerrado por <@${actorId}>.\n\n**Deseja excluir este ticket?** Somente você pode escolher:`,
+      content: closureMessage,
       components: [buildCloseDecisionRow(order.id)],
-      allowedMentions: { users: [order.userId, actorId] }
+      allowedMentions: { users: [...new Set([order.userId, actorId])] }
     });
   } catch (error) {
     order.closeRequestedBy = null;
