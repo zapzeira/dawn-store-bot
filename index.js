@@ -4939,33 +4939,6 @@ client.on(Events.InteractionCreate, async interaction => {
         return await interaction.reply({ content: '✅ Prioridade alterada para **' + priority + '**.', flags: MessageFlags.Ephemeral });
       }
 
-      if (command === 'suporte-fila') {
-        const requested = interaction.options.getString('equipe') || 'todas';
-        const queue = isSupportGeneral(member) ? (requested === 'todas' ? null : requested) : 'duvidas';
-        const tickets = listOpenSupportTickets(data, guild.id, queue)
-          .filter(item => isSupportGeneral(member) || item.queue === 'duvidas')
-          .slice(0, 15);
-        const lines = tickets.map((item, index) =>
-          (index + 1) + '. **' + item.id + '** • ' + item.title + ' • <@' + item.userId + '> • ' +
-          (item.assignedTo ? 'com <@' + item.assignedTo + '>' : 'aguardando') + ' • ' + item.priority);
-        return await interaction.reply({
-          embeds: [embed('🎫 FILA DO SUPORTE', lines.length ? lines.join('\n') : 'Nenhum ticket aberto nesta fila.')],
-          flags: MessageFlags.Ephemeral,
-          allowedMentions: { parse: [] }
-        });
-      }
-
-      if (command === 'suporte-status') {
-        if (!isSupportGeneral(member)) return await interaction.reply({ content: '⛔ Indicadores gerais são exclusivos do Suporte Geral e liderança.', flags: MessageFlags.Ephemeral });
-        const stats = summarizeSupportTickets(data, guild.id);
-        return await interaction.reply({
-          embeds: [embed('📊 INDICADORES DO SUPORTE',
-            'Tickets: **' + stats.total + '**\nAbertos: **' + stats.open + '**\nResolvidos: **' + stats.resolved +
-            '**\nAguardando Suporte de Dúvidas: **' + stats.waitingDoubts + '**\nAguardando Suporte Geral: **' + stats.waitingGeneral +
-            '**\nEm atendimento: **' + stats.assigned + '**\nPrioridade alta: **' + stats.high + '**\nUrgentes: **' + stats.urgent + '**')],
-          flags: MessageFlags.Ephemeral
-        });
-
       if (command === 'suporte-etiqueta') {
         const tag = interaction.options.getString('etiqueta', true);
         addSupportTag(data, ticket.id, member.id, tag);
@@ -4986,8 +4959,6 @@ client.on(Events.InteractionCreate, async interaction => {
           flags: MessageFlags.Ephemeral,
           allowedMentions: { parse: [] }
         });
-      }
-
       }
     }
 
