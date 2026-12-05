@@ -2102,7 +2102,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName('publicar-regras')
-    .setDescription('Publica as 6 regras oficiais da DAWN STORE')
+    .setDescription('Publica as 15 regras oficiais e o sistema de punições da DAWN STORE')
     .addChannelOption(o => o.setName('canal').setDescription('Canal para publicar; por padrão, o canal atual').addChannelTypes(ChannelType.GuildText).setRequired(false)),
 
   new SlashCommandBuilder()
@@ -3117,42 +3117,84 @@ client.on(Events.InteractionCreate, async interaction => {
       if (missing.length) {
         return await interaction.reply({
           content: `🔒 Não consegui publicar em ${channel}. Libere estas permissões para o bot: **${missing.join(', ')}**. Você também pode escolher outro canal no campo \`canal\`.`,
-          flags: MessageFlags.Ephemeral
-        });
-      }
-
-      const color = isChristmasTheme() ? 0xB93838 : GOLD;
+          flags: MessageFlags.Epheme      const color = isChristmasTheme() ? 0xB93838 : GOLD;
       const rulesDescription = [
-        '**1. Compra e preço**',
-        '— Confira fruta, valor e detalhes antes de confirmar o pedido.',
+        '**1. Respeito a todos**',
+        '— Trate clientes e equipe com educação. Ofensas, provocações e ataques pessoais não serão tolerados.',
         '',
-        '**2. Pagamento**',
-        '— Pague somente pela cobrança Pix enviada pela equipe dentro do ticket oficial. Nunca envie dinheiro a terceiros.',
+        '**2. Proibido preconceito e assédio**',
+        '— Discriminação, racismo, homofobia, assédio e ameaças são proibidos.',
         '',
-        '**3. Entrega**',
-        '— Informe seu nick correto do Roblox e combine a troca pelo ticket. Não compartilhe senha, código ou acesso à sua conta.',
+        '**3. Sem spam ou flood**',
+        '— Evite mensagens repetidas, marcações excessivas, divulgação não autorizada e tumulto nos canais.',
         '',
-        '**4. Estoque e espera**',
-        '— A disponibilidade é conferida pelo bot. Aguarde um atendente assumir o ticket e evite pedidos duplicados.',
+        '**4. Use os canais corretamente**',
+        '— Publique dúvidas, pedidos, sugestões e comprovantes somente nos canais indicados.',
         '',
-        '**5. Segurança e respeito**',
-        '— São proibidos golpes, spam, ameaças, discriminação e tentativas de enganar clientes ou equipe.',
+        '**5. Divulgação somente com permissão**',
+        '— Não divulgue outras lojas, servidores, links ou serviços sem autorização da administração.',
         '',
-        '**6. Problemas ou cancelamento**',
-        '— Avise a equipe pelo ticket antes de confirmar a troca. Guarde o comprovante e não confirme uma entrega que ainda não recebeu.',
+        '**6. Não se passe por outras pessoas**',
+        '— É proibido fingir ser cliente, membro da equipe, supervisor ou representante da DAWN STORE.',
         '',
-        'Dúvidas? Use os canais oficiais da DAWN STORE.'
-      ].join('\n');
+        '**7. Proteja seus dados**',
+        '— Não publique dados pessoais seus ou de terceiros. Nunca compartilhe senha, código de verificação ou acesso à conta Roblox.',
+        '',
+        '**8. Cuidado com links e arquivos**',
+        '— Não envie links suspeitos, arquivos maliciosos, phishing ou conteúdos que coloquem alguém em risco.',
+        '',
+        '**9. Negociações somente pelo ticket**',
+        '— Todo pedido e combinação de troca devem acontecer no ticket oficial da DAWN STORE.',
+        '',
+        '**10. Pix somente pela equipe**',
+        '— Pague apenas a cobrança Pix enviada pela equipe dentro do ticket. Nunca transfira dinheiro para terceiros.',
+        '',
+        '**11. Comprovantes verdadeiros**',
+        '— É proibido falsificar, editar ou reutilizar comprovantes, ou mentir sobre pagamentos.',
+        '',
+        '**12. Respeite o estoque e a fila**',
+        '— A disponibilidade é controlada pelo bot. Não abra pedidos duplicados nem tente furar a fila.',
+        '',
+        '**13. Confirme a entrega corretamente**',
+        '— Confira a troca antes de confirmar o recebimento. Não confirme uma entrega que ainda não aconteceu.',
+        '',
+        '**14. Não explore erros do sistema**',
+        '— Não abuse de bugs, falhas do bot ou brechas para obter vantagem. Avise a equipe caso encontre um problema.',
+        '',
+        '**15. Respeite a equipe e o processo de avaliação**',
+        '— Siga as orientações dos atendentes e use os canais oficiais para dúvidas, reclamações ou avaliações. Discordâncias devem ser tratadas com respeito.'
+      ].join('\\n');
 
       const rulesEmbed = embed(
-        '❄️ DAWN STORE | REGRAS DA LOJA',
+        '🎄 DAWN STORE | 15 REGRAS DA LOJA',
         rulesDescription,
+        color
+      );
+      const disciplineEmbed = embed(
+        '⚖️ DAWN STORE | SISTEMA DE PUNIÇÕES',
+        [
+          '**1. Advertência**',
+          '— Para infrações leves ou ocorrências iniciais.',
+          '',
+          '**2. Silenciamento temporário**',
+          '— Para reincidência, spam ou infrações de gravidade moderada.',
+          '',
+          '**3. Banimento**',
+          '— Para golpes, fraudes, roubo, phishing, ameaças, exposição de dados, ataques ao servidor, evasão de punição ou reincidência grave.',
+          '',
+          '**Aplicação das punições**',
+          '— A liderança avaliará a gravidade, o histórico e as provas. Casos graves podem receber punição imediata. A equipe deve agir com consistência e registrar as ocorrências.',
+          '',
+          'Dúvidas ou problemas? Utilize os canais oficiais da DAWN STORE.'
+        ].join('\\n'),
+        color
+      );,
         color
       );
 
       try {
         await channel.send({
-          embeds: [rulesEmbed],
+          embeds: [rulesEmbed, disciplineEmbed],
           allowedMentions: { parse: [] }
         });
       } catch (error) {
