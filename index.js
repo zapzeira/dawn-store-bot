@@ -3732,7 +3732,9 @@ client.on(Events.InteractionCreate, async interaction => {
         message.author.id === client.user.id &&
         message.embeds.some(item =>
           item.title === '🌅 DAWN STORE | CATÁLOGO' ||
-          item.title === '🎄 DAWN STORE | NATAL MÁGICO'
+          item.title === '🎄 DAWN STORE | NATAL MÁGICO' ||
+          item.title === '🌅 DAWN STORE | EXPERIÊNCIA DE COMPRA' ||
+          item.title === '🎄 DAWN STORE | EXPERIÊNCIA DE COMPRA'
         )
       );
       if (previousPanel) {
