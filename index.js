@@ -1310,7 +1310,15 @@ async function ensureSupportCategory(guild) {
   const roles = rolesFor(guild, SUPPORT_ROLE_KEYS);
   const missing = ['support', 'supportGeneral'].filter(key => !findRole(guild, key));
   if (missing.length) throw new Error('Crie ou confira os cargos Suporte de Dúvidas e Suporte Geral antes de abrir tickets.');
-  return ensureCategory(guild, SUPPORT_CATEGORY, roles);
+  const category = await ensureCategory(guild, SUPPORT_CATEGORY, roles);
+  const access = [PermissionFlagsBits.ViewChannel, PermissionFlagsBits.SendMessages, PermissionFlagsBits.ReadMessageHistory, PermissionFlagsBits.AttachFiles, PermissionFlagsBits.EmbedLinks];
+  await category.permissionOverwrites.set([
+    { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
+    ...roles.map(role => ({ id: role.id, allow: access })),
+    { id: guild.ownerId, allow: access },
+    { id: client.user.id, allow: [...access, PermissionFlagsBits.ManageChannels, PermissionFlagsBits.ManageMessages] }
+  ], 'DAWN STORE: manter a categoria de suporte privada');
+  return category;
 }
 
 async function openSupportTicket(interaction) {
