@@ -1066,7 +1066,10 @@ function auditActionLabel(action) {
     support_general_request_declined: 'Pedido para Suporte Geral recusado',
     support_ticket_escalated: 'Ticket encaminhado ao Suporte Geral',
     support_ticket_reopened: 'Ticket de suporte reaberto',
-    support_ticket_priority: 'Prioridade do ticket alterada'
+    support_ticket_priority: 'Prioridade do ticket alterada',
+    support_ticket_rated: 'Atendimento avaliado pelo cliente',
+    support_ticket_transferred: 'Atendimento transferido',
+    support_sla_changed: 'SLA do suporte alterado'
   };
   return labels[action] || String(action || 'Atividade registrada');
 }
@@ -4929,6 +4932,16 @@ client.on(Events.InteractionCreate, async interaction => {
       return await interaction.reply({ content: 'Solicitação de <@' + target.id + '> recusada. O membro permanece no cargo atual.', flags: MessageFlags.Ephemeral, allowedMentions: { users: [target.id] } });
     }
 
+    if (command === 'suporte-sla') {
+      if (!member || !isSupportGeneral(member)) return await interaction.reply({ content: '⛔ Somente Suporte Geral e liderança podem configurar o SLA.', flags: MessageFlags.Ephemeral });
+      const minutes = interaction.options.getInteger('minutos', true);
+      try { setSupportSla(data, minutes); }
+      catch (error) { return await interaction.reply({ content: '❌ ' + error.message, flags: MessageFlags.Ephemeral }); }
+      saveData();
+      recordAudit(guild, 'support_sla_changed', member.id, 'SLA global do suporte alterado para ' + minutes + ' minutos.');
+      return await interaction.reply({ content: '⏱️ SLA do suporte atualizado para **' + minutes + ' minutos**.', flags: MessageFlags.Ephemeral });
+    }
+
     if (command === 'suporte-fila' || command === 'suporte-status') {
       if (!member || !isSupportStaff(member)) return await interaction.reply({ content: '⛔ Este painel é exclusivo da equipe de suporte.', flags: MessageFlags.Ephemeral });
       if (command === 'suporte-status' && !isSupportGeneral(member)) {
@@ -4942,7 +4955,7 @@ client.on(Events.InteractionCreate, async interaction => {
           .slice(0, 15);
         const lines = tickets.map((item, index) =>
           (index + 1) + '. **' + item.id + '** • ' + item.title + ' • <@' + item.userId + '> • ' +
-          (item.assignedTo ? 'com <@' + item.assignedTo + '>' : 'aguardando') + ' • ' + item.priority + ' • ' + (item.channelId ? '<#' + item.channelId + '>' : 'sem canal'));
+          (item.assignedTo ? 'com <@' + item.assignedTo + '>' : 'aguardando') + ' • ' + item.priority + ' • ' + (isSupportTicketOverdue(item, data.settings?.supportSlaMinutes || 60) ? '🔴 FORA DO PRAZO' : '🟢 no prazo') + ' • ' + (item.channelId ? '<#' + item.channelId + '>' : 'sem canal'));
         return await interaction.reply({
           embeds: [embed('🎫 FILA DO SUPORTE', lines.length ? lines.join('\n') : 'Nenhum ticket aberto nesta fila.')],
           flags: MessageFlags.Ephemeral,
@@ -4950,16 +4963,20 @@ client.on(Events.InteractionCreate, async interaction => {
         });
       }
       const stats = summarizeSupportTickets(data, guild.id);
+      const slaMinutes = Number(data.settings?.supportSlaMinutes) || 60;
       return await interaction.reply({
         embeds: [embed('📊 INDICADORES DO SUPORTE',
-          'Tickets: **' + stats.total + '**\nAbertos: **' + stats.open + '**\nResolvidos: **' + stats.resolved +
-          '**\nAguardando Suporte de Dúvidas: **' + stats.waitingDoubts + '**\nAguardando Suporte Geral: **' + stats.waitingGeneral +
-          '**\nEm atendimento: **' + stats.assigned + '**\nPrioridade alta: **' + stats.high + '**\nUrgentes: **' + stats.urgent + '**')],
+          'Tickets: **' + stats.total + '**\\nAbertos: **' + stats.open + '**\\nResolvidos: **' + stats.resolved +
+          '**\\nAguardando Suporte de Dúvidas: **' + stats.waitingDoubts + '**\\nAguardando Suporte Geral: **' + stats.waitingGeneral +
+          '**\\nEm atendimento: **' + stats.assigned + '**\\nFora do SLA: **' + stats.overdue + '**\\nSLA configurado: **' + slaMinutes + ' min**' +
+          '**\\nPrioridade alta: **' + stats.high + '**\\nUrgentes: **' + stats.urgent + '**\\nTempo médio de resolução: **' +
+          (stats.averageResolutionMinutes === null ? '—' : stats.averageResolutionMinutes.toFixed(1) + ' min') +
+          '**\\nAvaliação média: **' + (stats.averageRating === null ? '—' : stats.averageRating.toFixed(1) + '/5') + '**')],
         flags: MessageFlags.Ephemeral
       });
     }
 
-    const supportCommands = ['suporte-assumir', 'suporte-escalar', 'suporte-resolver', 'suporte-reabrir', 'suporte-nota', 'suporte-prioridade', 'suporte-etiqueta', 'suporte-historico'];
+    const supportCommands = ['suporte-assumir', 'suporte-escalar', 'suporte-resolver', 'suporte-reabrir', 'suporte-nota', 'suporte-notas', 'suporte-transferir', 'suporte-prioridade', 'suporte-etiqueta', 'suporte-historico'];
     if (supportCommands.includes(command)) {
       const ticket = await getSupportTicketFromCurrentChannel(interaction);
       if (!ticket || ticket.guildId !== guild.id) {
@@ -4967,6 +4984,9 @@ client.on(Events.InteractionCreate, async interaction => {
       }
       if (!member || !isSupportStaff(member)) {
         return await interaction.reply({ content: '⛔ Este comando é exclusivo da equipe de suporte.', flags: MessageFlags.Ephemeral });
+      }
+      if (ticket.queue === 'geral' && !isSupportGeneral(member)) {
+        return await interaction.reply({ content: '⛔ Este ticket está sob responsabilidade do Suporte Geral.', flags: MessageFlags.Ephemeral });
       }
 
       if (command === 'suporte-assumir') {
@@ -5029,6 +5049,30 @@ client.on(Events.InteractionCreate, async interaction => {
         saveData();
         recordAudit(guild, 'support_internal_note', member.id, 'Nota interna adicionada ao ticket ' + ticket.id + '.', { targetId: ticket.userId, meta: { ticketId: ticket.id } });
         return await interaction.reply({ content: '🔐 Nota salva no banco interno. Ela não foi publicada no canal do cliente.', flags: MessageFlags.Ephemeral });
+      }
+
+      if (command === 'suporte-notas') {
+        if (!isSupportGeneral(member)) return await interaction.reply({ content: '⛔ Somente Suporte Geral e liderança podem consultar notas internas.', flags: MessageFlags.Ephemeral });
+        const notes = getSupportNotes(data, ticket.id).slice(-10).reverse();
+        const lines = notes.map((item, index) => (index + 1) + '. <@' + item.actorId + '> • <t:' + Math.floor(Date.parse(item.createdAt) / 1000) + ':R>\\n' + item.note);
+        return await interaction.reply({
+          embeds: [embed('🔐 NOTAS INTERNAS • ' + ticket.id, lines.length ? lines.join('\\n\\n').slice(0, 3900) : 'Não há notas internas neste ticket.')],
+          flags: MessageFlags.Ephemeral,
+          allowedMentions: { parse: [] }
+        });
+      }
+
+      if (command === 'suporte-transferir') {
+        if (ticket.status !== 'open') return await interaction.reply({ content: 'Não é possível transferir um ticket resolvido.', flags: MessageFlags.Ephemeral });
+        const target = await guild.members.fetch(interaction.options.getUser('membro', true).id).catch(() => null);
+        if (!target || target.user.bot || !isSupportStaff(target)) return await interaction.reply({ content: 'Escolha um membro ativo do Suporte de Dúvidas, Suporte Geral ou liderança.', flags: MessageFlags.Ephemeral });
+        if (ticket.queue === 'geral' && !isSupportGeneral(target)) return await interaction.reply({ content: 'Este atendimento está na fila do Suporte Geral; escolha alguém dessa equipe.', flags: MessageFlags.Ephemeral });
+        transferSupportTicket(data, ticket.id, member.id, target.id, staffRoleLabel(target));
+        saveData();
+        recordAudit(guild, 'support_ticket_transferred', member.id, 'Ticket ' + ticket.id + ' transferido para ' + target.user.tag + '.', { targetId: target.id, meta: { ticketId: ticket.id } });
+        await updateSupportTicketMessage(guild, ticket);
+        await interaction.channel.send({ content: '🔁 Atendimento transferido para <@' + target.id + '>.', allowedMentions: { users: [target.id] } });
+        return await interaction.reply({ content: '✅ Ticket transferido para <@' + target.id + '>.', flags: MessageFlags.Ephemeral, allowedMentions: { users: [target.id] } });
       }
 
       if (command === 'suporte-prioridade') {
