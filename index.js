@@ -531,6 +531,84 @@ async function handleStockWatchButton(interaction) {
   });
 }
 
+
+
+function customerFavoriteList(userId) {
+  data.settings.customerFavorites ||= {};
+  const saved = Array.isArray(data.settings.customerFavorites[userId])
+    ? data.settings.customerFavorites[userId]
+    : [];
+  return [...new Set(saved.filter(fruit => fruitInfo(fruit)).map(fruit => fruitInfo(fruit).fruit))].slice(0, 10);
+}
+
+function customerPriceAlerts(userId) {
+  data.settings.priceAlerts ||= {};
+  const result = [];
+  for (const [fruit, alerts] of Object.entries(data.settings.priceAlerts)) {
+    if (!Array.isArray(alerts)) continue;
+    for (const alert of alerts) {
+      if (alert?.userId === userId) result.push({ fruit, maxPrice: Number(alert.maxPrice) });
+    }
+  }
+  return result;
+}
+
+async function notifyPriceAlerts(guild, fruit, previousPrice, newPrice) {
+  if (!Number.isFinite(previousPrice) || !Number.isFinite(newPrice) || newPrice >= previousPrice) return;
+  data.settings.priceAlerts ||= {};
+  const alerts = Array.isArray(data.settings.priceAlerts[fruit]) ? data.settings.priceAlerts[fruit] : [];
+  if (!alerts.length) return;
+  const remaining = [];
+  let notified = 0;
+
+  for (const alert of alerts) {
+    if (!alert?.userId || !Number.isFinite(Number(alert.maxPrice))) continue;
+    if (newPrice <= Number(alert.maxPrice)) {
+      try {
+        const user = await client.users.fetch(alert.userId);
+        await user.send(
+          "🔔 **Alerta de preço — DAWN STORE**\n\n" +
+          "A **" + fruit + "** baixou de **" + money(previousPrice) + "** para **" + money(newPrice) + "**.\n" +
+          "O valor chegou ao limite que você escolheu. Abra o servidor e confira a disponibilidade."
+        );
+        notified += 1;
+      } catch {
+        remaining.push(alert);
+      }
+    } else {
+      remaining.push(alert);
+    }
+  }
+
+  if (remaining.length) data.settings.priceAlerts[fruit] = remaining;
+  else delete data.settings.priceAlerts[fruit];
+  saveData();
+
+  if (notified) {
+    recordAudit(guild, "price_alert_sent", null, "Alertas de preço enviados para " + fruit + ".", {
+      meta: { fruit, notified, previousPrice, newPrice }
+    });
+  }
+}
+
+function restockVoteList(fruit) {
+  data.settings.restockVotes ||= {};
+  const votes = Array.isArray(data.settings.restockVotes[fruit])
+    ? data.settings.restockVotes[fruit]
+    : [];
+  return [...new Set(votes.filter(id => typeof id === "string"))];
+}
+
+function fruitSearchMatches(query) {
+  const needle = norm(query);
+  if (!needle) return [];
+  return Object.values(FRUITS)
+    .flatMap(group => group.fruits)
+    .filter(fruit => norm(fruit).includes(needle))
+    .slice(0, 25);
+}
+
+
 function activeTradeOrders() {
   return Object.values(data.orders)
     .filter(order => order.status === 'open' && order.type !== 'doubt')
@@ -1573,67 +1651,87 @@ async function openOrder(interaction, info) {
 
 function buildStorePanel() {
   const christmas = isChristmasTheme();
+  const totalUnitsAvailable = Object.values(FRUITS).flatMap(group => group.fruits)
+    .reduce((sum, fruit) => sum + availableAcrossAccounts(fruit), 0);
+  const fruitTypesAvailable = Object.values(FRUITS).flatMap(group => group.fruits)
+    .filter(fruit => availableAcrossAccounts(fruit) > 0).length;
+  const queueStart = data.settings?.queueStartHour ?? 13;
+  const queueEnd = data.settings?.queueEndHour ?? 18;
+  const bundlesText = Object.values(STORE_BUNDLES).map(bundle =>
+    "• **" + bundle.name + "** — " + money(bundle.price) + "\n  " + bundle.description
+  ).join("\n");
   const panel = embed(
-    christmas ? '🎄 DAWN STORE | NATAL MÁGICO' : '🌅 DAWN STORE | CATÁLOGO',
-    christmas
-      ? '🎁 **Temporada de Natal da DAWN STORE!**\nEscolha a raridade e encontre sua próxima fruta.\n\n' +
-        '❄️ Estoque conferido antes de cada pedido.\n' +
-        '🎟️ Acompanhe os sorteios e encontros da comunidade.\n' +
-        '🤝 Atendimento transparente e troca combinada dentro do jogo.'
-      : 'Escolha primeiro a raridade e depois a fruta.\n\n' +
-        '📦 O estoque é verificado antes de criar um pedido.\n' +
-        '🎫 O ticket só abre depois da seleção da fruta.\n' +
-        '🤝 A equipe combina e confirma a troca dentro do jogo.',
+    christmas ? "🎄 DAWN STORE | EXPERIÊNCIA DE COMPRA" : "🌅 DAWN STORE | EXPERIÊNCIA DE COMPRA",
+    (christmas
+      ? "🎁 **Temporada especial da DAWN STORE!**\n"
+      : "✨ **Bem-vindo à nova experiência DAWN STORE!**\n") +
+    "Escolha uma categoria, encontre sua fruta e abra seu pedido com segurança.\n\n" +
+    "🔎 Pesquise com **/buscar-fruta** • ⭐ Salve com **/favorito-adicionar**\n" +
+    "🔔 Receba alertas de reposição e de queda de preço com **/alerta-preco**.\n" +
+    "📦 O estoque é conferido e reservado antes da criação de cada ticket.\n" +
+    "🤝 Pagamento e troca são acompanhados dentro do ticket oficial.",
     christmas ? 0xB93838 : GOLD
   );
 
   panel.addFields(
     {
-      name: '🆕 🎁 Combos • VALE A PENA',
-      value: `${Object.keys(STORE_BUNDLES).length} ofertas especiais`,
-      inline: true
-    },
-    ...Object.values(FRUITS).map(group => ({
-      name: `${group.emoji} ${group.label}`,
-      value: `${group.fruits.length} opções`,
-      inline: true
-    })),
-    {
-      name: '🕐 Atendimento',
-      value: 'Pedidos podem ser abertos com estoque. Das 13h às 18h, ficam aguardando a equipe na fila.',
+      name: "🆕 🎁 COMBOS EM DESTAQUE • VALE A PENA",
+      value: bundlesText.slice(0, 1024),
       inline: false
     },
     {
-      name: '📦 Estoque',
-      value: 'A Conta 1 tem prioridade; a Conta 2 é usada quando a principal não possui unidades disponíveis.',
-      inline: false
-    }
+      name: "📦 DISPONIBILIDADE AGORA",
+      value: "**" + totalUnitsAvailable + "** unidade(s) disponíveis\n**" +
+        fruitTypesAvailable + "** tipo(s) de fruta com estoque\nO menu mostra os preços atualizados.",
+      inline: true
+    },
+    {
+      name: "🕐 ATENDIMENTO",
+      value: (isQueueHours() ? "🟢 Fila dentro do horário" : "🕐 Fora do horário da fila") +
+        "\n" + queueStart + "h às " + queueEnd + "h (Brasília)\nSeu pedido continua registrado na fila.",
+      inline: true
+    },
+    ...Object.values(FRUITS).map(group => {
+      const availableTypes = group.fruits.filter(fruit => availableAcrossAccounts(fruit) > 0).length;
+      const availableUnits = group.fruits.reduce((sum, fruit) => sum + availableAcrossAccounts(fruit), 0);
+      return {
+        name: group.emoji + " " + group.label,
+        value: availableTypes + "/" + group.fruits.length + " com estoque • " + availableUnits + " unidade(s)",
+        inline: true
+      };
+    })
   );
+
   if (isHttpUrl(STORE_BANNER_URL)) panel.setImage(STORE_BANNER_URL);
 
   const menu = new StringSelectMenuBuilder()
-    .setCustomId('store:rarity')
-    .setPlaceholder(christmas ? '🎁 Escolha sua raridade' : '🍈 Selecione a raridade')
+    .setCustomId("store:rarity")
+    .setPlaceholder(christmas ? "🎁 Escolha como deseja comprar" : "🍈 Escolha uma categoria")
     .addOptions([
       {
-        label: '🆕 Combos • VALE A PENA',
-        value: 'bundles',
-        emoji: '🎁',
-        description: 'Bundles em destaque com preços especiais'
+        label: "🆕 Combos • VALE A PENA",
+        value: "bundles",
+        emoji: "🎁",
+        description: "Pacotes especiais com preço fechado"
+      },
+      {
+        label: "⭐ Meus favoritos",
+        value: "favorites",
+        emoji: "⭐",
+        description: "Acesse suas frutas salvas"
       },
       ...Object.entries(FRUITS).map(([key, group]) => ({
         label: group.label,
         value: key,
         emoji: group.emoji,
-        description: `${group.fruits.length} frutas no catálogo`
+        description: group.fruits.filter(fruit => availableAcrossAccounts(fruit) > 0).length +
+          " de " + group.fruits.length + " com estoque"
       }))
     ]);
 
   return {
     embeds: [panel],
-    components: [
-      new ActionRowBuilder().addComponents(menu)
-    ]
+    components: [new ActionRowBuilder().addComponents(menu)]
   };
 }
 
@@ -2632,7 +2730,58 @@ const commands = [
   new SlashCommandBuilder()
     .setName('sugestao')
     .setDescription('Envia uma ideia para a comunidade votar')
-    .addStringOption(o => o.setName('ideia').setDescription('Sua sugestão para a DAWN STORE').setMaxLength(800).setRequired(true))
+    .addStringOption(o => o.setName('ideia').setDescription('Sua sugestão para a DAWN STORE').setMaxLength(800).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("favorito-adicionar")
+    .setDescription("Salva uma fruta nos seus favoritos")
+    .addStringOption(o => o.setName("fruta").setDescription("Nome da fruta").setMaxLength(30).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("favorito-remover")
+    .setDescription("Remove uma fruta dos seus favoritos")
+    .addStringOption(o => o.setName("fruta").setDescription("Nome da fruta").setMaxLength(30).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("favoritos")
+    .setDescription("Mostra suas frutas favoritas"),
+
+  new SlashCommandBuilder()
+    .setName("buscar-fruta")
+    .setDescription("Pesquisa frutas por nome no catálogo")
+    .addStringOption(o => o.setName("nome").setDescription("Nome ou parte do nome da fruta").setMaxLength(60).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("meus-pedidos")
+    .setDescription("Acompanha seus pedidos e o andamento dos tickets"),
+
+  new SlashCommandBuilder()
+    .setName("alerta-preco")
+    .setDescription("Receba uma mensagem quando a fruta chegar ao preço desejado")
+    .addStringOption(o => o.setName("fruta").setDescription("Fruta que deseja acompanhar").setMaxLength(30).setRequired(true))
+    .addNumberOption(o => o.setName("valor_maximo").setDescription("Avise quando custar este valor ou menos").setMinValue(0.01).setMaxValue(MAX_FRUIT_PRICE).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("alertas-remover")
+    .setDescription("Cancela seu alerta de preço para uma fruta")
+    .addStringOption(o => o.setName("fruta").setDescription("Fruta do alerta").setMaxLength(30).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("meus-alertas")
+    .setDescription("Lista seus alertas de preço ativos"),
+
+  new SlashCommandBuilder()
+    .setName("votar-reposicao")
+    .setDescription("Vote na fruta que você quer ver voltar ao estoque")
+    .addStringOption(o => o.setName("fruta").setDescription("Fruta desejada").setMaxLength(30).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName("demanda-reposicao")
+    .setDescription("Mostra as frutas mais pedidas pela comunidade"),
+
+  new SlashCommandBuilder()
+    .setName("duvidas")
+    .setDescription("Mostra respostas rápidas sobre compras e atendimento")
 ];
 
 // =========================================================
@@ -3217,6 +3366,30 @@ client.on(Events.InteractionCreate, async interaction => {
       interaction.isStringSelectMenu() &&
       interaction.customId === 'store:rarity'
     ) {
+      if (interaction.values[0] === "favorites") {
+        const favorites = customerFavoriteList(interaction.user.id);
+        if (!favorites.length) {
+          return await interaction.reply({
+            content: "⭐ Você ainda não salvou frutas. Use **/favorito-adicionar** para montar sua lista pessoal.",
+            flags: MessageFlags.Ephemeral
+          });
+        }
+        const favoriteMenu = new StringSelectMenuBuilder()
+          .setCustomId("store:favorites-fruit")
+          .setPlaceholder("⭐ Escolha uma das suas frutas favoritas")
+          .addOptions(favorites.map(fruit => ({
+            label: fruit,
+            value: fruit,
+            description: money(fruitPrice(fruit) || 0) + " • " +
+              availableAcrossAccounts(fruit) + " disponível(is)"
+          })));
+        return await interaction.reply({
+          embeds: [embed("⭐ DAWN STORE | SEUS FAVORITOS", "Escolha uma fruta salva. O estoque será conferido novamente antes de abrir o ticket.")],
+          components: [new ActionRowBuilder().addComponents(favoriteMenu)],
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
       if (interaction.values[0] === 'bundles') {
         const bundleMenu = new StringSelectMenuBuilder()
           .setCustomId('store:bundle')
@@ -3276,6 +3449,21 @@ client.on(Events.InteractionCreate, async interaction => {
         ],
         flags: MessageFlags.Ephemeral
       });
+    }
+
+    if (interaction.isStringSelectMenu() && interaction.customId === "store:favorites-fruit") {
+      const fruit = interaction.values[0];
+      if (!customerFavoriteList(interaction.user.id).includes(fruit)) {
+        return await interaction.reply({ content: "Essa fruta não está mais nos seus favoritos.", flags: MessageFlags.Ephemeral });
+      }
+      return await openOrder(interaction, fruitInfo(fruit));
+    }
+
+    if (interaction.isStringSelectMenu() && interaction.customId === "store:search-fruit") {
+      const fruit = interaction.values[0];
+      const info = fruitInfo(fruit);
+      if (!info) return await interaction.reply({ content: "Fruta não encontrada no catálogo.", flags: MessageFlags.Ephemeral });
+      return await openOrder(interaction, info);
     }
 
     // ESCOLHA DE UM COMBO
@@ -3338,6 +3526,176 @@ client.on(Events.InteractionCreate, async interaction => {
     const member = guild
       ? await guild.members.fetch(interaction.user.id)
       : null;
+
+    // FERRAMENTAS DO CLIENTE: FAVORITOS, PESQUISA, PEDIDOS E ALERTAS
+
+    if (command === "favorito-adicionar" || command === "favorito-remover") {
+      const info = fruitInfo(interaction.options.getString("fruta", true));
+      if (!info) return await interaction.reply({ content: "Fruta não encontrada. Confira o nome no catálogo.", flags: MessageFlags.Ephemeral });
+      data.settings.customerFavorites ||= {};
+      const favorites = customerFavoriteList(interaction.user.id);
+      if (command === "favorito-adicionar") {
+        if (favorites.includes(info.fruit)) return await interaction.reply({ content: "⭐ **" + info.fruit + "** já está nos seus favoritos.", flags: MessageFlags.Ephemeral });
+        if (favorites.length >= 10) return await interaction.reply({ content: "Sua lista já chegou ao limite de 10 frutas. Remova uma antes de adicionar outra.", flags: MessageFlags.Ephemeral });
+        favorites.push(info.fruit);
+      } else {
+        if (!favorites.includes(info.fruit)) return await interaction.reply({ content: "Essa fruta não está na sua lista de favoritos.", flags: MessageFlags.Ephemeral });
+        data.settings.customerFavorites[interaction.user.id] = favorites.filter(fruit => fruit !== info.fruit);
+        saveData();
+        return await interaction.reply({ content: "🗑️ **" + info.fruit + "** removida dos seus favoritos.", flags: MessageFlags.Ephemeral });
+      }
+      data.settings.customerFavorites[interaction.user.id] = favorites;
+      saveData();
+      return await interaction.reply({ content: "⭐ **" + info.fruit + "** salva nos seus favoritos. Ela também aparecerá no menu da loja.", flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === "favoritos") {
+      const favorites = customerFavoriteList(interaction.user.id);
+      const lines = favorites.map(fruit =>
+        "• **" + fruit + "** — " + money(fruitPrice(fruit) || 0) +
+        " • " + availableAcrossAccounts(fruit) + " disponível(is)"
+      );
+      return await interaction.reply({
+        embeds: [embed("⭐ DAWN STORE | MEUS FAVORITOS", lines.length ? lines.join("\n") : "Você ainda não salvou frutas. Use /favorito-adicionar para criar sua lista.")],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === "buscar-fruta") {
+      const query = interaction.options.getString("nome", true);
+      const matches = fruitSearchMatches(query);
+      if (!matches.length) return await interaction.reply({ content: "Não encontrei frutas com esse nome. Tente outro termo ou use /loja para ver o catálogo.", flags: MessageFlags.Ephemeral });
+      const menu = new StringSelectMenuBuilder()
+        .setCustomId("store:search-fruit")
+        .setPlaceholder("🔎 Escolha a fruta encontrada")
+        .addOptions(matches.map(fruit => {
+          const info = fruitInfo(fruit);
+          return {
+            label: fruit,
+            value: fruit,
+            description: info.rarity + " • " + money(fruitPrice(fruit) || 0) +
+              " • " + availableAcrossAccounts(fruit) + " disponível(is)"
+          };
+        }));
+      return await interaction.reply({
+        embeds: [embed("🔎 DAWN STORE | RESULTADOS DA PESQUISA", "Encontrei **" + matches.length + "** opção(ões) para **" + query + "**. Escolha uma para conferir o estoque e abrir o ticket.")],
+        components: [new ActionRowBuilder().addComponents(menu)],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === "meus-pedidos") {
+      const ownOrders = Object.values(data.orders)
+        .filter(order => order.guildId === guild.id && order.userId === interaction.user.id && order.type === "trade")
+        .sort((a, b) => (Date.parse(b.createdAt || "") || 0) - (Date.parse(a.createdAt || "") || 0))
+        .slice(0, 5);
+      const lines = ownOrders.map(order => {
+        let stage = "🕐 Aguardando na fila";
+        if (order.status === "completed") stage = "✅ Troca concluída";
+        else if (order.status === "cancelled") stage = "❌ Pedido cancelado";
+        else if (order.pixPaidAt) stage = "💳 Pagamento confirmado";
+        else if (order.friendConfirmedAt) stage = "🤝 Amizade confirmada";
+        else if (order.assignedTo) stage = "🙋 Em atendimento";
+        const position = order.status === "open" ? queuePosition(order.id) : null;
+        return "**" + order.id + "** — " + order.fruit + "\n" + stage +
+          (position ? " • posição " + position + " na fila" : "") +
+          (order.channelId ? " • <#" + order.channelId + ">" : "");
+      });
+      return await interaction.reply({
+        embeds: [embed("🎫 DAWN STORE | MEUS PEDIDOS", lines.length ? lines.join("\n\n") : "Você ainda não possui pedidos registrados.")],
+        flags: MessageFlags.Ephemeral,
+        allowedMentions: { parse: [] }
+      });
+    }
+
+    if (command === "alerta-preco") {
+      const info = fruitInfo(interaction.options.getString("fruta", true));
+      const maxPrice = Math.round(interaction.options.getNumber("valor_maximo", true) * 100) / 100;
+      if (!info) return await interaction.reply({ content: "Fruta não encontrada no catálogo.", flags: MessageFlags.Ephemeral });
+      const currentPrice = fruitPrice(info.fruit);
+      if (currentPrice !== null && currentPrice <= maxPrice) {
+        return await interaction.reply({ content: "🔔 **" + info.fruit + "** já custa " + money(currentPrice) + ", abaixo do seu limite de " + money(maxPrice) + ". Confira no /loja.", flags: MessageFlags.Ephemeral });
+      }
+      data.settings.priceAlerts ||= {};
+      const activeCount = customerPriceAlerts(interaction.user.id).length;
+      const existing = Array.isArray(data.settings.priceAlerts[info.fruit]) ? data.settings.priceAlerts[info.fruit] : [];
+      const prior = existing.find(alert => alert.userId === interaction.user.id);
+      if (!prior && activeCount >= 10) return await interaction.reply({ content: "Você já tem 10 alertas ativos. Remova um antes de criar outro.", flags: MessageFlags.Ephemeral });
+      if (prior) prior.maxPrice = maxPrice;
+      else existing.push({ userId: interaction.user.id, maxPrice, createdAt: new Date().toISOString() });
+      data.settings.priceAlerts[info.fruit] = existing;
+      saveData();
+      return await interaction.reply({ content: "✅ Alerta salvo! Vou te enviar uma mensagem quando **" + info.fruit + "** baixar para **" + money(maxPrice) + "** ou menos.", flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === "alertas-remover") {
+      const info = fruitInfo(interaction.options.getString("fruta", true));
+      if (!info) return await interaction.reply({ content: "Fruta não encontrada no catálogo.", flags: MessageFlags.Ephemeral });
+      data.settings.priceAlerts ||= {};
+      const existing = Array.isArray(data.settings.priceAlerts[info.fruit]) ? data.settings.priceAlerts[info.fruit] : [];
+      const filtered = existing.filter(alert => alert.userId !== interaction.user.id);
+      if (filtered.length === existing.length) return await interaction.reply({ content: "Você não tinha alerta ativo para **" + info.fruit + "**.", flags: MessageFlags.Ephemeral });
+      if (filtered.length) data.settings.priceAlerts[info.fruit] = filtered;
+      else delete data.settings.priceAlerts[info.fruit];
+      saveData();
+      return await interaction.reply({ content: "🔕 Alerta de preço de **" + info.fruit + "** removido.", flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === "meus-alertas") {
+      const alerts = customerPriceAlerts(interaction.user.id);
+      const lines = alerts.map(item => "• **" + item.fruit + "** — avisar em " + money(item.maxPrice));
+      return await interaction.reply({
+        embeds: [embed("🔔 DAWN STORE | MEUS ALERTAS", lines.length ? lines.join("\n") : "Você não tem alertas de preço ativos.")],
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === "votar-reposicao") {
+      const info = fruitInfo(interaction.options.getString("fruta", true));
+      if (!info) return await interaction.reply({ content: "Fruta não encontrada no catálogo.", flags: MessageFlags.Ephemeral });
+      data.settings.restockVotes ||= {};
+      const votes = restockVoteList(info.fruit);
+      const alreadyVoted = votes.includes(interaction.user.id);
+      const nextVotes = alreadyVoted ? votes.filter(id => id !== interaction.user.id) : [...votes, interaction.user.id];
+      data.settings.restockVotes[info.fruit] = nextVotes;
+      saveData();
+      return await interaction.reply({
+        content: (alreadyVoted ? "Seu voto foi retirado" : "✅ Seu voto foi registrado") +
+          " para **" + info.fruit + "**. Total: **" + nextVotes.length + "** voto(s).",
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (command === "demanda-reposicao") {
+      data.settings.restockVotes ||= {};
+      const ranking = Object.keys(data.settings.restockVotes)
+        .map(fruit => ({ fruit, votes: restockVoteList(fruit).length, available: availableAcrossAccounts(fruit) }))
+        .filter(item => item.votes > 0)
+        .sort((a, b) => b.votes - a.votes || a.fruit.localeCompare(b.fruit, "pt-BR"))
+        .slice(0, 10);
+      const lines = ranking.map((item, index) =>
+        "**" + (index + 1) + ". " + item.fruit + "** — " + item.votes + " voto(s)" +
+        (item.available > 0 ? " • já disponível" : " • aguardando reposição")
+      );
+      return await interaction.reply({
+        embeds: [embed("📊 DAWN STORE | FRUTAS MAIS PEDIDAS", lines.length ? lines.join("\n") : "Ainda não há votos. Use /votar-reposicao para pedir uma fruta.")],
+        allowedMentions: { parse: [] }
+      });
+    }
+
+    if (command === "duvidas") {
+      return await interaction.reply({
+        embeds: [embed("💬 DAWN STORE | CENTRAL DE DÚVIDAS",
+          "**Como faço um pedido?**\nUse /loja, escolha a categoria e a fruta. Também pode pesquisar com /buscar-fruta.\n\n" +
+          "**Quando o estoque é reservado?**\nAssim que o ticket do pedido é criado; o bot confere as unidades disponíveis antes da reserva.\n\n" +
+          "**Quando a equipe atende?**\nA fila funciona no horário configurado no servidor. Fora dele, o pedido permanece registrado.\n\n" +
+          "**Como funciona o pagamento?**\nA equipe orienta pelo ticket oficial. Só considere o Pix confirmado depois da conferência da equipe no próprio pedido.\n\n" +
+          "**Como recebo aviso de reposição?**\nSelecione uma fruta sem estoque na loja e clique no botão de aviso.\n\n" +
+          "**Como salvo uma fruta?**\nUse /favorito-adicionar. Para preço, use /alerta-preco.")
+        ],
+        flags: MessageFlags.Ephemeral
+      });
+    }
 
     // PING
 
@@ -4138,6 +4496,7 @@ client.on(Events.InteractionCreate, async interaction => {
       saveData();
       recordAudit(guild, 'price_updated', interaction.user.id, `${info.fruit}: ${previousPrice ? money(previousPrice) : 'sem preço'} → ${money(value)}.`, { meta: { fruit: info.fruit, previousPrice: previousPrice || null, value } });
       await log(guild, embed('💰 PREÇO ATUALIZADO', `${info.fruit}: **${money(value)}** definido por <@${interaction.user.id}>.`));
+      await notifyPriceAlerts(guild, info.fruit, previousPrice, value);
       return await interaction.reply({ content: `✅ ${info.fruit} agora custa **${money(value)}**.`, flags: MessageFlags.Ephemeral });
     }
 
