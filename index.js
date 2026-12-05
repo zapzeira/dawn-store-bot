@@ -8,6 +8,7 @@ const {
   SlashCommandBuilder,
   Events,
   EmbedBuilder,
+  AttachmentBuilder,
   ActionRowBuilder,
   ButtonBuilder,
   ButtonStyle,
@@ -20,6 +21,7 @@ const {
 
 const { loadDb, saveDb, getLogChannelId, setLogChannelId } = require('./db');
 const { randomUUID } = require('node:crypto');
+const QRCode = require('qrcode');
 const {
   appendAuditEntry, recentAuditEntries, summarizeStaffPerformance,
   summarizeStore, drawUniqueWinners
@@ -149,6 +151,68 @@ function money(value) {
   });
 }
 
+function emvField(id, value) {
+  const raw = String(value);
+  const length = Buffer.byteLength(raw, 'utf8');
+  if (length > 99) throw new Error('Campo Pix ' + id + ' excede 99 bytes.');
+  return id + String(length).padStart(2, '0') + raw;
+}
+
+function normalizePixLabel(value, maxLength, label) {
+  const normalized = String(value || '')
+    .normalize('NFD')
+    .replace(/[\\u0300-\\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9 .&/-]/g, ' ')
+    .replace(/\\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength);
+  if (!normalized) throw new Error(label + ' do Pix não foi configurado corretamente.');
+  return normalized;
+}
+
+function pixCrc16(payload) {
+  let crc = 0xFFFF;
+  for (const byte of Buffer.from(payload, 'utf8')) {
+    crc ^= byte << 8;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc & 0x8000) ? ((crc << 1) ^ 0x1021) : (crc << 1);
+      crc &= 0xFFFF;
+    }
+  }
+  return crc.toString(16).toUpperCase().padStart(4, '0');
+}
+
+// Monta um BR Code Pix estático com chave, valor e referência do pedido.
+// O pagamento continua dependendo da conferência manual da equipe.
+function buildPixPayload({ key, holder, city, amount, orderId }) {
+  const pixKey = String(key || '').trim();
+  if (!pixKey || /\\s/.test(pixKey) || Buffer.byteLength(pixKey, 'utf8') > 77) {
+    throw new Error('PIX_KEY inválida para gerar o QR Code.');
+  }
+  const merchantName = normalizePixLabel(holder, 25, 'PIX_HOLDER');
+  const merchantCity = normalizePixLabel(city, 15, 'PIX_MERCHANT_CITY');
+  if (merchantCity === 'SUA CIDADE') throw new Error('Preencha PIX_MERCHANT_CITY com a cidade correta no .env.');
+  const amountValue = Number(amount);
+  if (!Number.isFinite(amountValue) || amountValue <= 0) {
+    throw new Error('Valor do pedido inválido para gerar o QR Code Pix.');
+  }
+  const txid = String(orderId || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 25) || '***';
+  const merchantAccount = emvField('00', 'br.gov.bcb.pix') + emvField('01', pixKey);
+  const additionalData = emvField('05', txid);
+  const payload =
+    emvField('00', '01') +
+    emvField('26', merchantAccount) +
+    emvField('52', '0000') +
+    emvField('53', '986') +
+    emvField('54', amountValue.toFixed(2)) +
+    emvField('58', 'BR') +
+    emvField('59', merchantName) +
+    emvField('60', merchantCity) +
+    emvField('62', additionalData) +
+    '6304';
+  return payload + pixCrc16(payload);
+}
 function getBrazilHour() {
   const hour = new Intl.DateTimeFormat('en-US', {
     timeZone: data.settings?.queueTimeZone || 'America/Sao_Paulo',
@@ -2903,11 +2967,29 @@ async function handlePixProductSelect(interaction) {
     : fruitPrice(order.fruit);
   const pixKey = process.env.PIX_KEY;
   const pixHolder = String(process.env.PIX_HOLDER || '').trim();
+  const pixMerchantCity = String(process.env.PIX_MERCHANT_CITY || '').trim();
   if (!price) {
     return await interaction.editReply({ content: 'Esta fruta ainda está sem preço cadastrado. Um supervisor pode usar /preco-definir.', components: [] });
   }
-  if (!pixKey || !pixHolder) {
-    return await interaction.editReply({ content: 'Os dados Pix estão incompletos. O dono deve preencher PIX_KEY e PIX_HOLDER no .env do bot.', components: [] });
+  if (!pixKey || !pixHolder || !pixMerchantCity) {
+    return await interaction.editReply({ content: 'Os dados Pix estão incompletos. Configure PIX_KEY, PIX_HOLDER e PIX_MERCHANT_CITY no .env do bot.', components: [] });
+  }
+
+  let pixPayload;
+  let qrAttachment;
+  const qrFileName = 'pix-' + (String(order.id).replace(/[^A-Za-z0-9_-]/g, '') || 'pedido') + '.png';
+  try {
+    pixPayload = buildPixPayload({ key: pixKey, holder: pixHolder, city: pixMerchantCity, amount: price, orderId: order.id });
+    const qrBuffer = await QRCode.toBuffer(pixPayload, {
+      type: 'png', errorCorrectionLevel: 'M', width: 520, margin: 3
+    });
+    qrAttachment = new AttachmentBuilder(qrBuffer, { name: qrFileName });
+  } catch (error) {
+    console.error('Falha ao gerar QR Code Pix:', error.message);
+    return await interaction.editReply({
+      content: 'Não consegui gerar o QR Code Pix. Confira PIX_KEY, PIX_HOLDER e PIX_MERCHANT_CITY no .env.',
+      components: []
+    });
   }
   // Marca a emissão antes do envio para bloquear cliques simultâneos.
   // Se o Discord rejeitar a mensagem, o estado é revertido e o staff pode tentar de novo.
@@ -2925,8 +3007,10 @@ async function handlePixProductSelect(interaction) {
     { name: '💰 Valor', value: money(price), inline: true },
     { name: '👤 Titular', value: pixHolder.slice(0, 100), inline: true },
     { name: '🔑 Chave Pix', value: `\`${String(pixKey).slice(0, 200)}\``, inline: false },
-    { name: '📎 Comprovante', value: 'Envie a imagem ou PDF do comprovante aqui no ticket. Não envie dados bancários de terceiros.' }
+    { name: '📲 Pix copia e cola', value: '```' + pixPayload + '```', inline: false },
+    { name: '📎 Comprovante', value: 'Escaneie o QR Code ou use o Pix copia e cola. Depois, envie o comprovante aqui no ticket. A equipe fará a conferência manual.' }
   );
+  payment.setImage('attachment://' + qrFileName);
   if (Number(order.loyaltyDiscountPercent) > 0) {
     payment.addFields({
       name: "🎖️ Desconto Clube DAWN",
@@ -2947,6 +3031,7 @@ async function handlePixProductSelect(interaction) {
     await interaction.channel.send({
       content: `<@${order.userId}>`,
       embeds: [payment],
+      files: [qrAttachment],
       components: [buttons],
       allowedMentions: { users: [order.userId] }
     });
