@@ -4969,9 +4969,9 @@ client.on(Events.InteractionCreate, async interaction => {
           'Tickets: **' + stats.total + '**\\nAbertos: **' + stats.open + '**\\nResolvidos: **' + stats.resolved +
           '**\\nAguardando Suporte de Dúvidas: **' + stats.waitingDoubts + '**\\nAguardando Suporte Geral: **' + stats.waitingGeneral +
           '**\\nEm atendimento: **' + stats.assigned + '**\\nFora do SLA: **' + stats.overdue + '**\\nSLA configurado: **' + slaMinutes + ' min**' +
-          '**\\nPrioridade alta: **' + stats.high + '**\\nUrgentes: **' + stats.urgent + '**\\nTempo médio de resolução: **' +
+          '\\n**Prioridade alta: **' + stats.high + '**\\nUrgentes: **' + stats.urgent + '**\\nTempo médio de resolução: **' +
           (stats.averageResolutionMinutes === null ? '—' : stats.averageResolutionMinutes.toFixed(1) + ' min') +
-          '**\\nAvaliação média: **' + (stats.averageRating === null ? '—' : stats.averageRating.toFixed(1) + '/5') + '**')],
+          '\\n**Avaliação média: **' + (stats.averageRating === null ? '—' : stats.averageRating.toFixed(1) + '/5') + '**')],
         flags: MessageFlags.Ephemeral
       });
     }
