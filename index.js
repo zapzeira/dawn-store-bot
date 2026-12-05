@@ -2828,7 +2828,7 @@ const commands = [
     .setDescription("Supervisor: importa compras antigas confirmadas")
     .addUserOption(o => o.setName("cliente").setDescription("Cliente").setRequired(true))
     .addNumberOption(o => o.setName("valor").setDescription("Valor em reais").setMinValue(0.01).setMaxValue(1000000).setRequired(true))
-    .addStringOption(o => o.setName("motivo").setDescription("Referência da compra").setMaxLength(150).setRequired(false))
+    .addStringOption(o => o.setName("motivo").setDescription("Referência única da compra anterior").setMaxLength(150).setRequired(true))
 ];
 
 // =========================================================
@@ -3648,11 +3648,23 @@ client.on(Events.InteractionCreate, async interaction => {
       }
       const customer = interaction.options.getUser("cliente", true);
       const amount = roundMoney(interaction.options.getNumber("valor", true));
-      const reason = interaction.options.getString("motivo") || "Compra anterior confirmada";
-      if (customer.bot || amount <= 0) {
-        return await interaction.reply({ content: "Cliente ou valor inválido.", flags: MessageFlags.Ephemeral });
+      const reason = interaction.options.getString("motivo", true).trim();
+      if (customer.bot || amount <= 0 || !reason) {
+        return await interaction.reply({ content: "Cliente, valor ou referência inválida.", flags: MessageFlags.Ephemeral });
+      }
+      data.settings.loyaltyManualCreditRefs ||= {};
+      const referenceKey = customer.id + ":" + norm(reason);
+      if (data.settings.loyaltyManualCreditRefs[referenceKey]) {
+        return await interaction.reply({ content: "⚠️ Essa referência já foi usada para creditar compras deste cliente. Use uma referência única para evitar crédito duplicado.", flags: MessageFlags.Ephemeral });
       }
       const credit = creditLoyaltySpend(customer.id, amount);
+      data.settings.loyaltyManualCreditRefs[referenceKey] = {
+        userId: customer.id,
+        reason: reason.slice(0, 150),
+        amount,
+        creditedBy: interaction.user.id,
+        creditedAt: new Date().toISOString()
+      };
       saveData();
       const roleSync = await syncLoyaltyRole(guild, customer.id, credit);
       recordAudit(guild, "loyalty_manual_credit", interaction.user.id,
