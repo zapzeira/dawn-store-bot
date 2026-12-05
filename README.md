@@ -126,3 +126,7 @@ A equipe de suporte não é promovida automaticamente para Moderador. A lideran�
 Os tickets possuem protocolo, assunto, descrição, usuário Roblox opcional, responsável, prioridade, fila, status, etiquetas, histórico de ações, transferência entre atendentes e notas privadas. O cliente só pode manter um ticket de suporte aberto por vez. O SLA padrão é de 60 minutos e pode ser alterado por `/suporte-sla`; a fila sinaliza atendimentos vencidos. Ao resolver, o cliente pode avaliar o atendimento de 1 a 5 estrelas, e a média entra nos indicadores. O encerramento não apaga o histórico do banco; o botão permite reabrir o atendimento. A equipe de suporte também aparece no ranking de desempenho: atendimentos assumidos, resolvidos, encaminhados e reabertos entram nos indicadores.
 
 As notas internas ficam no banco de dados local e não são enviadas para o canal do cliente. O sistema mantém o histórico de ações e registra o texto das mensagens no arquivo criptografado de evidências, quando `TICKET_EVIDENCE_KEY` está configurada. A criptografia em repouso e suas limitações estão descritas na seção **Evidências criptografadas dos tickets**.
+
+### Validação automática
+
+O GitHub Actions executa `npm run check` e `npm test` em cada push para `main` e em pull requests. O workflow usa Node.js 22; ele valida sintaxe e executa os testes automatizados dos módulos sem precisar do token do Discord.
