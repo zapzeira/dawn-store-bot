@@ -180,6 +180,49 @@ function listOpenSupportTickets(db, guildId, queue = null) {
     });
 }
 
+function supportGeneralRequests(db) {
+  if (!db.settings || typeof db.settings !== 'object' || Array.isArray(db.settings)) db.settings = {};
+  if (!Array.isArray(db.settings.supportGeneralRequests)) db.settings.supportGeneralRequests = [];
+  return db.settings.supportGeneralRequests;
+}
+
+function requestSupportGeneral(db, userId, reason = '') {
+  const requests = supportGeneralRequests(db);
+  const existing = requests.find(item => item.userId === String(userId) && item.status === 'pending');
+  if (existing) throw new Error('Você já tem uma solicitação pendente.');
+  const request = {
+    id: 'SGR-' + randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase(),
+    userId: String(userId),
+    reason: String(reason || '').trim().slice(0, 500),
+    status: 'pending',
+    createdAt: new Date().toISOString(),
+    decidedAt: null,
+    decidedBy: null,
+    decisionReason: null
+  };
+  requests.push(request);
+  if (requests.length > 500) requests.splice(0, requests.length - 500);
+  return request;
+}
+
+function listSupportGeneralRequests(db, status = 'pending') {
+  return supportGeneralRequests(db)
+    .filter(item => !status || item.status === status)
+    .sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0))
+    .slice(0, 50);
+}
+
+function decideSupportGeneralRequest(db, userId, actorId, accepted, reason = '') {
+  const requests = supportGeneralRequests(db);
+  const request = requests.find(item => item.userId === String(userId) && item.status === 'pending');
+  if (!request) throw new Error('Não existe solicitação pendente deste membro.');
+  request.status = accepted ? 'approved' : 'declined';
+  request.decidedAt = new Date().toISOString();
+  request.decidedBy = String(actorId);
+  request.decisionReason = String(reason || '').trim().slice(0, 500);
+  return request;
+}
+
 function summarizeSupportTickets(db, guildId) {
   const all = Object.values(ensureSupportTickets(db)).filter(ticket => ticket.guildId === String(guildId));
   const open = all.filter(ticket => ticket.status === 'open');
@@ -209,6 +252,9 @@ module.exports = {
   addSupportNote,
   setSupportPriority,
   addSupportTag,
+  requestSupportGeneral,
+  listSupportGeneralRequests,
+  decideSupportGeneralRequest,
   listOpenSupportTickets,
   summarizeSupportTickets
 };
