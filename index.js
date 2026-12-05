@@ -481,6 +481,7 @@ function isRecognizedStaff(member) {
 }
 
 function staffRoleLabel(member) {
+  if (member.id === member.guild.ownerId) return 'Dono do servidor';
   for (const key of STAFF_ORDER) {
     const role = findRole(member.guild, key);
     if (role && member.roles.cache.has(role.id)) return role.name;
@@ -489,7 +490,6 @@ function staffRoleLabel(member) {
     const role = findRole(member.guild, key);
     if (role && member.roles.cache.has(role.id)) return role.name;
   }
-  if (member.id === member.guild.ownerId) return 'Dono do servidor';
   const dev = findRole(member.guild, 'developer');
   return dev && member.roles.cache.has(dev.id) ? dev.name : 'Equipe';
 }
@@ -1055,7 +1055,12 @@ function auditActionLabel(action) {
     support_internal_note: 'Nota interna de suporte adicionada',
     staff_track_changed: 'Trilha de funcionário alterada',
     doubts_channel_set: 'Canal público de dúvidas configurado',
-    support_panel_published: 'Painel de dúvidas publicado'
+    support_panel_published: 'Painel de dúvidas publicado',
+    support_general_requested: 'Pedido voluntário para Suporte Geral',
+    support_general_request_declined: 'Pedido para Suporte Geral recusado',
+    support_ticket_escalated: 'Ticket encaminhado ao Suporte Geral',
+    support_ticket_reopened: 'Ticket de suporte reaberto',
+    support_ticket_priority: 'Prioridade do ticket alterada'
   };
   return labels[action] || String(action || 'Atividade registrada');
 }
@@ -1377,10 +1382,11 @@ async function handleSupportButton(interaction) {
       return await interaction.reply({ content: 'Somente o cliente ou a equipe de suporte pode reabrir este atendimento.', flags: MessageFlags.Ephemeral });
     }
     try {
-      reopenSupportTicket(data, ticketId, interaction.user.id, 'Atendimento reaberto pelo botão.');
+        reopenSupportTicket(data, ticketId, interaction.user.id, 'Atendimento reaberto pelo botão.');
       await applySupportTicketPermissions(interaction.guild, interaction.channel, ticket);
       await interaction.channel.setName(('duvida-' + norm(ticket.username).replace(/\\s+/g, '-')).slice(0, 95)).catch(() => {});
       saveData();
+      recordAudit(interaction.guild, 'support_ticket_reopened', interaction.user.id, 'Ticket de suporte ' + ticket.id + ' reaberto.', { targetId: ticket.userId, meta: { ticketId: ticket.id } });
       await interaction.message.edit({ embeds: [buildSupportTicketEmbed(ticket)], components: buildSupportTicketControls(ticket) }).catch(() => {});
       await interaction.channel.send({ content: '↩️ Atendimento reaberto. A equipe continuará por aqui.', allowedMentions: { parse: [] } });
       return await interaction.reply({ content: '✅ Atendimento reaberto.', flags: MessageFlags.Ephemeral });
@@ -1396,6 +1402,7 @@ async function handleSupportButton(interaction) {
     }
     assignSupportTicket(data, ticketId, actor.id, staffRoleLabel(actor));
     saveData();
+    recordAudit(interaction.guild, 'support_ticket_claimed', actor.id, 'Ticket de suporte ' + ticket.id + ' assumido pelo botão.', { targetId: ticket.userId, meta: { ticketId: ticket.id } });
     await updateSupportTicketMessage(interaction.guild, ticket);
     await interaction.channel.send({ content: '🙋 Atendimento assumido por <@' + actor.id + '>.', allowedMentions: { users: [actor.id] } });
     return await interaction.reply({ content: '✅ Você assumiu este atendimento.', flags: MessageFlags.Ephemeral });
@@ -1409,6 +1416,7 @@ async function handleSupportButton(interaction) {
     escalateSupportTicket(data, ticketId, actor.id, 'Encaminhado para análise do Suporte Geral.');
     await applySupportTicketPermissions(interaction.guild, interaction.channel, ticket);
     saveData();
+    recordAudit(interaction.guild, 'support_ticket_escalated', actor.id, 'Ticket ' + ticket.id + ' encaminhado ao Suporte Geral.', { targetId: ticket.userId, meta: { ticketId: ticket.id } });
     await updateSupportTicketMessage(interaction.guild, ticket);
     const general = findRole(interaction.guild, 'supportGeneral');
     await interaction.channel.send({ content: '⬆️ Este caso foi encaminhado ao **Suporte Geral**. ' + (general ? '<@&' + general.id + '>' : ''), allowedMentions: { roles: general ? [general.id] : [] } });
@@ -1422,6 +1430,7 @@ async function handleSupportButton(interaction) {
     await applySupportTicketPermissions(interaction.guild, interaction.channel, ticket);
     await interaction.channel.setName(('resolvido-' + interaction.channel.name).slice(0, 95)).catch(() => {});
     saveData();
+    recordAudit(interaction.guild, 'support_ticket_resolved', actor.id, 'Ticket ' + ticket.id + ' resolvido pelo botão.', { targetId: ticket.userId, meta: { ticketId: ticket.id } });
     await updateSupportTicketMessage(interaction.guild, ticket);
     await interaction.channel.send({ content: '✅ O atendimento foi marcado como resolvido. O cliente pode reabrir pelo botão caso ainda precise de ajuda.', allowedMentions: { parse: [] } });
     return await interaction.reply({ content: '✅ Atendimento resolvido e registrado.', flags: MessageFlags.Ephemeral });
@@ -4888,6 +4897,7 @@ client.on(Events.InteractionCreate, async interaction => {
         escalateSupportTicket(data, ticket.id, member.id, reason);
         await applySupportTicketPermissions(guild, interaction.channel, ticket);
         saveData();
+        recordAudit(guild, 'support_ticket_escalated', member.id, 'Ticket ' + ticket.id + ' encaminhado ao Suporte Geral.', { targetId: ticket.userId, meta: { ticketId: ticket.id } });
         await updateSupportTicketMessage(guild, ticket);
         const generalRole = findRole(guild, 'supportGeneral');
         await interaction.channel.send({
@@ -4935,6 +4945,7 @@ client.on(Events.InteractionCreate, async interaction => {
         const priority = interaction.options.getString('prioridade', true);
         setSupportPriority(data, ticket.id, member.id, priority);
         saveData();
+        recordAudit(guild, 'support_ticket_priority', member.id, 'Prioridade do ticket ' + ticket.id + ' alterada para ' + priority + '.', { targetId: ticket.userId, meta: { ticketId: ticket.id, priority } });
         await updateSupportTicketMessage(guild, ticket);
         return await interaction.reply({ content: '✅ Prioridade alterada para **' + priority + '**.', flags: MessageFlags.Ephemeral });
       }
