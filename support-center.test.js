@@ -42,6 +42,22 @@ test('assigns, escalates, resolves and reopens a ticket while preserving history
   assert.ok(ticket.history.some(item => item.action === 'reopened'));
 });
 
+test('transfers tickets, enforces SLA, retrieves private notes and accepts one customer rating', () => {
+  const db = makeDb();
+  const ticket = makeTicket(db);
+  support.transferSupportTicket(db, ticket.id, 'staff-1', 'staff-2', 'Suporte Geral');
+  assert.equal(ticket.assignedTo, 'staff-2');
+  support.addSupportNote(db, ticket.id, 'staff-2', 'Verificar comprovante no painel interno.');
+  assert.equal(support.getSupportNotes(db, ticket.id).length, 1);
+  support.setSupportSla(db, 5);
+  assert.equal(support.isSupportTicketOverdue(ticket, 5, Date.parse(ticket.createdAt) + 6 * 60000), true);
+  assert.throws(() => support.setSupportSla(db, 2), /entre 5 e 1440/);
+  support.resolveSupportTicket(db, ticket.id, 'staff-2', 'Explicado ao cliente');
+  const rating = support.rateSupportTicket(db, ticket.id, 'customer-1', 5, 'Atendimento excelente.');
+  assert.equal(rating.score, 5);
+  assert.throws(() => support.rateSupportTicket(db, ticket.id, 'customer-1', 4), /já foi avaliado/);
+});
+
 test('stores voluntary requests to join Support General and lets leadership decide them', () => {
   const db = makeDb();
   const request = support.requestSupportGeneral(db, 'staff-1', 'Quero assumir casos mais complexos.');
