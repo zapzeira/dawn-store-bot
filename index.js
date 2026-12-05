@@ -783,7 +783,8 @@ function auditActionLabel(action) {
     suggestion_created: 'Sugestão enviada',
     suggestion_vote: 'Voto em sugestão',
     staff_log_channel_set: 'Canal de logs configurado',
-    rating_submitted: 'Avaliação de cliente recebida'
+    rating_submitted: 'Avaliação de cliente recebida',
+    price_alert_sent: 'Alerta de queda de preço enviado'
   };
   return labels[action] || String(action || 'Atividade registrada');
 }
