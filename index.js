@@ -870,17 +870,15 @@ async function announceCompletedDelivery(guild, order, actorId) {
 
   const items = orderStockItems(order);
   const products = items.map(item => item.fruit).join(' + ');
-  const accounts = items.map(item =>
-    `${item.fruit}: ${item.robloxUsername || robloxUsernameForAccount(item.account)}`
-  ).join('\n');
+  const staffMember = await guild.members.fetch(actorId).catch(() => null);
+  const roleName = staffMember ? staffRoleLabel(staffMember) : 'Equipe';
 
   const card = embed(
     '✅ PEDIDO ENTREGUE COM SUCESSO',
     `**Pedido:** ${order.id}\n` +
     `**Cliente:** <@${order.userId}>\n` +
     `**Fruta(s) entregue(s):** ${products}\n` +
-    `**Entregue por:** <@${actorId}>\n` +
-    `**Conta(s) da entrega:**\n${accounts}`,
+    `**Entregue por:** <@${actorId}> (${roleName})`,
     0x2D9D78
   );
 
