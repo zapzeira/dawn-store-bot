@@ -1588,6 +1588,11 @@ function buildStorePanel() {
   );
 
   panel.addFields(
+    {
+      name: '🆕 🎁 Combos • VALE A PENA',
+      value: `${Object.keys(STORE_BUNDLES).length} ofertas especiais`,
+      inline: true
+    },
     ...Object.values(FRUITS).map(group => ({
       name: `${group.emoji} ${group.label}`,
       value: `${group.fruits.length} opções`,
@@ -2371,7 +2376,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName('ticket-painel')
-    .setDescription('Publica o painel de escolha de frutas')
+    .setDescription('Publica ou atualiza o painel de compra')
     .addChannelOption(o =>
       o.setName('canal')
         .setDescription('Canal para publicar o painel')
@@ -3363,10 +3368,24 @@ client.on(Events.InteractionCreate, async interaction => {
         interaction.options.getChannel('canal') ||
         interaction.channel;
 
-      await channel.send(buildStorePanel());
+      const recentMessages = await channel.messages.fetch({ limit: 50 }).catch(() => null);
+      const previousPanel = recentMessages?.find(message =>
+        message.author.id === client.user.id &&
+        message.embeds.some(item =>
+          item.title === '🌅 DAWN STORE | CATÁLOGO' ||
+          item.title === '🎄 DAWN STORE | NATAL MÁGICO'
+        )
+      );
+      if (previousPanel) {
+        await previousPanel.edit(buildStorePanel());
+      } else {
+        await channel.send(buildStorePanel());
+      }
 
       return await interaction.reply({
-        content: `✅ Painel publicado em ${channel}.`,
+        content: previousPanel
+          ? `✅ Painel existente atualizado em ${channel}. As pessoas já verão os bundles em destaque.`
+          : `✅ Painel publicado em ${channel}.`,
         flags: MessageFlags.Ephemeral
       });
     }
