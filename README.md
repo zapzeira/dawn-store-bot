@@ -123,6 +123,6 @@ A equipe de suporte não é promovida automaticamente para Moderador. A lideran�
 | `/suporte-recusar-geral` | Registra a recusa de uma solicitação, mantendo a pessoa na trilha atual |
 | `/evidencia-ticket` | Exporta a conversa validada, também para tickets de dúvidas |
 
-Os tickets possuem protocolo, assunto, descrição, usuário Roblox opcional, responsável, prioridade, fila, status e histórico de ações. O cliente só pode manter um ticket de suporte aberto por vez. O encerramento não apaga o histórico do banco; o botão permite reabrir o atendimento.
+Os tickets possuem protocolo, assunto, descrição, usuário Roblox opcional, responsável, prioridade, fila, status e histórico de ações. O cliente só pode manter um ticket de suporte aberto por vez. O encerramento não apaga o histórico do banco; o botão permite reabrir o atendimento. A equipe de suporte também aparece no ranking de desempenho: atendimentos assumidos, resolvidos, encaminhados e reabertos entram nos indicadores.
 
 As notas internas ficam no banco de dados local e não são enviadas para o canal do cliente. O sistema mantém o histórico de ações e registra o texto das mensagens no arquivo criptografado de evidências, quando `TICKET_EVIDENCE_KEY` está configurada. A criptografia em repouso e suas limitações estão descritas na seção **Evidências criptografadas dos tickets**.
