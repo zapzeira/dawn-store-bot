@@ -26,6 +26,17 @@ O script faz `git pull --ff-only origin main`, valida os arquivos e inicia o bot
 
 O comando `/loja` continua disponível para consultar o catálogo individualmente.
 
+## Canais de funcionamento e entregas
+
+Configure os dois canais no Discord (os comandos deixam os canais públicos e somente leitura):
+
+- Execute `/configurar-funcionamento` escolhendo o canal `#funcionamento`. Ele registra somente **novo pedido**, **amizade confirmada**, **Pix conferido** e **pedido cancelado**.
+- Execute `/configurar-entregas` escolhendo o canal `#entregas`. Ele registra somente quando a equipe confirma que a troca foi concluída, mostrando o pedido, o cliente, a fruta e o responsável com o cargo.
+- O comando antigo `/configurar-desempenho` continua como atalho para configurar o canal de funcionamento.
+- Use `/configurar-logs` apenas para um canal interno e privado da equipe.
+
+Esses canais não recebem transcrições de tickets.
+
 ## Imagens da loja
 
 O bot aceita:
