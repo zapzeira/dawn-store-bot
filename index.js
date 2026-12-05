@@ -1334,7 +1334,7 @@ async function openSupportTicket(interaction) {
   let createdTicketId = null;
   try {
     const category = await ensureSupportCategory(interaction.guild);
-    const username = norm(interaction.user.username).replace(/\\s+/g, '-').slice(0, 28) || 'cliente';
+    const username = norm(interaction.user.username).replace(/\s+/g, '-').slice(0, 28) || 'cliente';
     channel = await interaction.guild.channels.create({
       name: ('duvida-' + username).slice(0, 95),
       type: ChannelType.GuildText,
@@ -1404,7 +1404,7 @@ async function handleSupportButton(interaction) {
     try {
         reopenSupportTicket(data, ticketId, interaction.user.id, 'Atendimento reaberto pelo botão.');
       await applySupportTicketPermissions(interaction.guild, interaction.channel, ticket);
-      await interaction.channel.setName(('duvida-' + norm(ticket.username).replace(/\\s+/g, '-')).slice(0, 95)).catch(() => {});
+      await interaction.channel.setName(('duvida-' + norm(ticket.username).replace(/\s+/g, '-')).slice(0, 95)).catch(() => {});
       saveData();
       recordAudit(interaction.guild, 'support_ticket_reopened', interaction.user.id, 'Ticket de suporte ' + ticket.id + ' reaberto.', { targetId: ticket.userId, meta: { ticketId: ticket.id } });
       await interaction.message.edit({ embeds: [buildSupportTicketEmbed(ticket)], components: buildSupportTicketControls(ticket) }).catch(() => {});
@@ -4903,7 +4903,7 @@ client.on(Events.InteractionCreate, async interaction => {
           (index + 1) + '. **' + item.id + '** • ' + item.title + ' • <@' + item.userId + '> • ' +
           (item.assignedTo ? 'com <@' + item.assignedTo + '>' : 'aguardando') + ' • ' + item.priority);
         return await interaction.reply({
-          embeds: [embed('🎫 FILA DO SUPORTE', lines.length ? lines.join('\\n') : 'Nenhum ticket aberto nesta fila.')],
+          embeds: [embed('🎫 FILA DO SUPORTE', lines.length ? lines.join('\n') : 'Nenhum ticket aberto nesta fila.')],
           flags: MessageFlags.Ephemeral,
           allowedMentions: { parse: [] }
         });
@@ -4911,9 +4911,9 @@ client.on(Events.InteractionCreate, async interaction => {
       const stats = summarizeSupportTickets(data, guild.id);
       return await interaction.reply({
         embeds: [embed('📊 INDICADORES DO SUPORTE',
-          'Tickets: **' + stats.total + '**\\nAbertos: **' + stats.open + '**\\nResolvidos: **' + stats.resolved +
-          '**\\nAguardando Suporte de Dúvidas: **' + stats.waitingDoubts + '**\\nAguardando Suporte Geral: **' + stats.waitingGeneral +
-          '**\\nEm atendimento: **' + stats.assigned + '**\\nPrioridade alta: **' + stats.high + '**\\nUrgentes: **' + stats.urgent + '**')],
+          'Tickets: **' + stats.total + '**\nAbertos: **' + stats.open + '**\nResolvidos: **' + stats.resolved +
+          '**\nAguardando Suporte de Dúvidas: **' + stats.waitingDoubts + '**\nAguardando Suporte Geral: **' + stats.waitingGeneral +
+          '**\nEm atendimento: **' + stats.assigned + '**\nPrioridade alta: **' + stats.high + '**\nUrgentes: **' + stats.urgent + '**')],
         flags: MessageFlags.Ephemeral
       });
     }
@@ -4974,7 +4974,7 @@ client.on(Events.InteractionCreate, async interaction => {
         const reason = interaction.options.getString('motivo') || 'Reaberto pela equipe.';
         reopenSupportTicket(data, ticket.id, member.id, reason);
         await applySupportTicketPermissions(guild, interaction.channel, ticket);
-        await interaction.channel.setName(('duvida-' + norm(ticket.username).replace(/\\s+/g, '-')).slice(0, 95)).catch(() => {});
+        await interaction.channel.setName(('duvida-' + norm(ticket.username).replace(/\s+/g, '-')).slice(0, 95)).catch(() => {});
         saveData();
         await updateSupportTicketMessage(guild, ticket);
         return await interaction.reply({ content: '↩️ Ticket reaberto. Motivo: ' + reason, flags: MessageFlags.Ephemeral });
@@ -5011,11 +5011,11 @@ client.on(Events.InteractionCreate, async interaction => {
         const lines = history.map(item => {
           const time = Date.parse(item.createdAt);
           return '• **' + item.action + '** — ' + (item.actorId ? '<@' + item.actorId + '>' : 'Sistema') +
-            (item.details ? '\\n  ' + item.details : '') +
+            (item.details ? '\n  ' + item.details : '') +
             (Number.isFinite(time) ? ' • <t:' + Math.floor(time / 1000) + ':R>' : '');
         });
         return await interaction.reply({
-          embeds: [embed('📚 HISTÓRICO DO TICKET ' + ticket.id, lines.length ? lines.join('\\n') : 'Sem histórico disponível.')],
+          embeds: [embed('📚 HISTÓRICO DO TICKET ' + ticket.id, lines.length ? lines.join('\n') : 'Sem histórico disponível.')],
           flags: MessageFlags.Ephemeral,
           allowedMentions: { parse: [] }
         });
