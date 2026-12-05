@@ -35,6 +35,10 @@ const GOLD = 0xD5A52B;
 const SALES_CATEGORY = '🎫 | PEDIDOS';
 const LOG_CHANNEL_FALLBACK = 'staff-logs';
 const ACCOUNT_PRIORITY = ['Conta 1', 'Conta 2'];
+const ROBLOX_ACCOUNT_USERNAMES = {
+  'Conta 1': 'geisley1993',
+  'Conta 2': 'Harry_Striker1421'
+};
 const DEFAULT_PRICES = { Gas: 28, Tiger: 33 };
 const MAX_FRUIT_PRICE = 1000;
 const GIVEAWAY_CHECK_INTERVAL_MS = 30_000;
@@ -351,11 +355,15 @@ function availableUnits(account, fruit) {
 }
 
 function chooseAccount(fruit) {
-  // Conta 1 (principal) sempre tem prioridade; Conta 2 é reserva.
+  // Conta 1 (principal) tem prioridade; Conta 2 é usada se a principal não tiver a fruta.
   for (const account of ACCOUNT_PRIORITY) {
     if (availableUnits(account, fruit) > 0) return account;
   }
   return null;
+}
+
+function robloxUsernameForAccount(account) {
+  return ROBLOX_ACCOUNT_USERNAMES[account] || 'Não configurado';
 }
 
 function queueOrders() {
@@ -391,6 +399,7 @@ function buildOrderEmbed(order) {
   result.addFields(
     { name: '🧾 Número do pedido', value: order.id, inline: true },
     { name: '🍈 Fruta escolhida', value: order.fruit, inline: true },
+    { name: '🎮 Conta Roblox da entrega', value: order.robloxUsername || robloxUsernameForAccount(order.account), inline: true },
     { name: '🏷️ Raridade', value: `${fruitInfo(order.fruit)?.emoji || '🍈'} ${order.rarity || '—'}`, inline: true },
     { name: '💰 Preço', value: price ? money(price) : 'Em atualização', inline: true },
     { name: '🤝 Amizade Roblox', value: order.friendConfirmedAt ? '✅ Confirmada pela equipe' : '⏳ Aguardando solicitação e conferência', inline: true },
@@ -1159,6 +1168,7 @@ async function openOrder(interaction, info) {
       fruit: info.fruit,
       rarity: info.rarity,
       account,
+      robloxUsername: robloxUsernameForAccount(account),
       price: fruitPrice(info.fruit),
       status: 'open',
       assignedTo: null,
