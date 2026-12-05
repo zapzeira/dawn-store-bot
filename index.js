@@ -1629,6 +1629,372 @@ function buildStorePanel() {
 // COMANDOS
 // =========================================================
 
+
+function buildCloseTicketRow(orderId) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`order:close:${orderId}`)
+      .setLabel('Encerrar atendimento')
+      .setEmoji('🔒')
+      .setStyle(ButtonStyle.Secondary)
+  );
+}
+
+function buildCloseDecisionRow(orderId) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId(`order:delete:yes:${orderId}`)
+      .setLabel('Sim, excluir')
+      .setEmoji('✅')
+      .setStyle(ButtonStyle.Danger),
+    new ButtonBuilder()
+      .setCustomId(`order:delete:no:${orderId}`)
+      .setLabel('Não, manter aberto')
+      .setEmoji('↩️')
+      .setStyle(ButtonStyle.Secondary)
+  );
+}
+
+const APPLICATION_QUESTIONS = [
+  [
+    { key: 'preferredName', label: 'Como devemos te chamar?', short: true, maxLength: 80, placeholder: 'Nome ou apelido' },
+    { key: 'age', label: 'Qual é sua idade?', short: true, maxLength: 3, placeholder: 'Sua idade' },
+    { key: 'discordId', label: 'Qual é seu ID do Discord?', short: true, maxLength: 25, placeholder: 'ID numérico da sua conta' },
+    { key: 'robloxUsername', label: 'Qual é seu usuário do Roblox?', short: true, maxLength: 40, placeholder: 'Seu nick no Roblox' },
+    { key: 'timezone', label: 'Qual é seu fuso/horário?', short: true, maxLength: 80, placeholder: 'Cidade, país ou fuso horário' }
+  ],
+  [
+    { key: 'previousStaff', label: 'Você já foi staff em outro servidor?', short: false, maxLength: 700, placeholder: 'Conte sua experiência ou diga que ainda não teve' },
+    { key: 'previousRoles', label: 'Quais servidores e cargos já teve?', short: false, maxLength: 700, placeholder: 'Cite servidores, cargos e responsabilidades' },
+    { key: 'staffDuration', label: 'Por quanto tempo trabalhou como staff?', short: true, maxLength: 120, placeholder: 'Ex.: 3 meses, 1 ano...' },
+    { key: 'moderationTools', label: 'Quais ferramentas de moderação conhece?', short: false, maxLength: 700, placeholder: 'Bots, comandos e ferramentas que já usou' },
+    { key: 'motivation', label: 'Por que quer entrar na DAWN STORE?', short: false, maxLength: 700, placeholder: 'Explique sua motivação' }
+  ],
+  [
+    { key: 'difficultCustomer', label: 'Como lidaria com um cliente agressivo?', short: false, maxLength: 700, placeholder: 'Explique como resolveria a situação' },
+    { key: 'mute', label: 'Em que situação aplicaria um mute?', short: false, maxLength: 700, placeholder: 'Quando e por quanto tempo, conforme as regras' },
+    { key: 'warning', label: 'Quando aplicaria uma advertência?', short: false, maxLength: 700, placeholder: 'Dê exemplos de situações' },
+    { key: 'staffAbuse', label: 'E se outro staff abusar do cargo?', short: false, maxLength: 700, placeholder: 'Como agiria e a quem comunicaria' },
+    { key: 'promotionDemotion', label: 'Quando indicaria promoção ou rebaixamento?', short: false, maxLength: 700, placeholder: 'Quais critérios usaria' }
+  ],
+  [
+    { key: 'discordBots', label: 'Quais bots/ferramentas do Discord sabe usar?', short: false, maxLength: 700, placeholder: 'Cite bots, comandos e tarefas' },
+    { key: 'bloxFruits', label: 'Conhece Blox Fruits, frutas e valores?', short: false, maxLength: 700, placeholder: 'Conte o que sabe sobre o jogo e o mercado' },
+    { key: 'inventory', label: 'Como conferiria e organizaria o estoque?', short: false, maxLength: 700, placeholder: 'Explique como evitaria erros nas entregas' },
+    { key: 'availability', label: 'Quais dias e horários tem disponíveis?', short: false, maxLength: 700, placeholder: 'Informe dias e horários em que pode ajudar' },
+    { key: 'additionalInfo', label: 'Algo mais que queira contar à equipe?', short: false, maxLength: 700, required: false, placeholder: 'Resposta opcional' }
+  ]
+];
+
+function buildApplicationModal(stage) {
+  const questions = APPLICATION_QUESTIONS[stage - 1];
+  if (!questions) throw new Error('Etapa de formulário inválida.');
+  const modal = new ModalBuilder()
+    .setCustomId(`application:modal:${stage}`)
+    .setTitle(`Candidatura DAWN STORE • Etapa ${stage}/4`);
+  modal.addComponents(...questions.map(question =>
+    new ActionRowBuilder().addComponents(
+      new TextInputBuilder()
+        .setCustomId(question.key)
+        .setLabel(question.label)
+        .setStyle(question.short ? TextInputStyle.Short : TextInputStyle.Paragraph)
+        .setRequired(question.required !== false)
+        .setMaxLength(question.maxLength || 700)
+        .setPlaceholder(question.placeholder || 'Digite sua resposta')
+    )
+  ));
+  return modal;
+}
+
+function findTextChannelByName(guild, targetName) {
+  const wanted = norm(targetName);
+  return guild.channels.cache.find(channel =>
+    channel.type === ChannelType.GuildText && norm(channel.name) === wanted
+  ) || null;
+}
+
+function applicationChannelIsPrivate(channel, guild) {
+  const everyoneCanView = channel.permissionsFor(guild.roles.everyone)
+    ?.has(PermissionFlagsBits.ViewChannel);
+  return everyoneCanView === false;
+}
+
+async function handleApplicationButton(interaction) {
+  if (!interaction.guild) {
+    return await interaction.reply({ content: 'Este formulário só pode ser preenchido no servidor.', flags: MessageFlags.Ephemeral });
+  }
+  const [, action, stageRaw] = interaction.customId.split(':');
+  if (action === 'start') {
+    data.formSessions ||= {};
+    data.formSessions[interaction.user.id] = {
+      guildId: interaction.guildId,
+      stage: 1,
+      answers: {},
+      createdAt: new Date().toISOString()
+    };
+    saveData();
+    return await interaction.showModal(buildApplicationModal(1));
+  }
+  if (action === 'next') {
+    const stage = Number(stageRaw);
+    const session = data.formSessions?.[interaction.user.id];
+    if (!session || session.guildId !== interaction.guildId ||
+        Date.now() - (Date.parse(session.createdAt) || 0) > 24 * 60 * 60 * 1000 ||
+        session.stage !== stage) {
+      return await interaction.reply({
+        content: '⏳ Sua sessão de formulário expirou. Clique novamente em “Começar formulário” no painel.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+    return await interaction.showModal(buildApplicationModal(stage));
+  }
+}
+
+async function handleApplicationModalSubmit(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const stage = Number(interaction.customId.split(':')[2]);
+  const session = data.formSessions?.[interaction.user.id];
+  if (!session || session.guildId !== interaction.guildId || session.stage !== stage ||
+      Date.now() - (Date.parse(session.createdAt) || 0) > 24 * 60 * 60 * 1000) {
+    return await interaction.editReply('⏳ Sua sessão expirou. Abra o painel e comece novamente.');
+  }
+
+  const questions = APPLICATION_QUESTIONS[stage - 1];
+  if (!questions) return await interaction.editReply('Etapa de formulário inválida.');
+  for (const question of questions) {
+    session.answers[question.key] = interaction.fields.getTextInputValue(question.key).trim();
+  }
+
+  if (stage < 4) {
+    session.stage = stage + 1;
+    saveData();
+    const nextButton = new ButtonBuilder()
+      .setCustomId(`application:next:${stage + 1}`)
+      .setLabel(`Continuar • etapa ${stage + 1}/4`)
+      .setEmoji('➡️')
+      .setStyle(ButtonStyle.Primary);
+    return await interaction.editReply({
+      content: `✅ Etapa ${stage}/4 salva. Clique abaixo para responder a próxima parte.`,
+      components: [new ActionRowBuilder().addComponents(nextButton)]
+    });
+  }
+
+  // As respostas incluem dados pessoais: nunca são enviadas a um canal visível a todos.
+  await interaction.guild.channels.fetch().catch(() => null);
+  const destination = findTextChannelByName(interaction.guild, 'formulário');
+  if (!destination) {
+    saveData();
+    const retry = new ButtonBuilder()
+      .setCustomId('application:next:4')
+      .setLabel('Tentar enviar novamente')
+      .setEmoji('🔄')
+      .setStyle(ButtonStyle.Primary);
+    return await interaction.editReply({
+      content: '⚠️ Não encontrei o canal 📝・formulário. Suas respostas ficaram salvas nesta sessão; avise a equipe para conferir o nome.',
+      components: [new ActionRowBuilder().addComponents(retry)]
+    });
+  }
+  if (!applicationChannelIsPrivate(destination, interaction.guild)) {
+    saveData();
+    const retry = new ButtonBuilder()
+      .setCustomId('application:next:4')
+      .setLabel('Tentar enviar novamente')
+      .setEmoji('🔄')
+      .setStyle(ButtonStyle.Primary);
+    return await interaction.editReply({
+      content: '🔒 Por segurança, o canal 📝・formulário precisa estar oculto para @everyone. A equipe deve ajustar as permissões antes de receber candidaturas.',
+      components: [new ActionRowBuilder().addComponents(retry)]
+    });
+  }
+  const botMember = await interaction.guild.members.fetchMe();
+  if (!destination.permissionsFor(botMember)?.has(PermissionFlagsBits.SendMessages)) {
+    saveData();
+    return await interaction.editReply('Não tenho permissão para enviar mensagens no canal 📝・formulário. Peça à equipe para liberar o envio para o bot.');
+  }
+
+  const applicationId = randomUUID().replace(/-/g, '').slice(0, 8).toUpperCase();
+  const application = {
+    id: applicationId,
+    guildId: interaction.guildId,
+    userId: interaction.user.id,
+    username: interaction.user.username,
+    answers: { ...session.answers },
+    createdAt: new Date().toISOString()
+  };
+
+  try {
+    for (let index = 0; index < APPLICATION_QUESTIONS.length; index++) {
+      const fields = APPLICATION_QUESTIONS[index].map(question => ({
+        name: question.label,
+        value: String(application.answers[question.key] || '—').slice(0, 1024),
+        inline: false
+      }));
+      const applicationEmbed = embed(
+        `📝 CANDIDATURA DAWN STORE • ${index + 1}/4`,
+        `**Candidato:** <@${interaction.user.id}> (${interaction.user.username})\n**Protocolo:** ${applicationId}\n**Enviado:** <t:${Math.floor(Date.now() / 1000)}:F>`,
+        isChristmasTheme() ? 0xB93838 : GOLD
+      ).addFields(fields);
+      await destination.send({
+        content: index === 0 ? `📨 Nova candidatura de <@${interaction.user.id}> • protocolo **${applicationId}**` : `Continuação da candidatura **${applicationId}** • parte ${index + 1}/4`,
+        embeds: [applicationEmbed],
+        allowedMentions: index === 0 ? { users: [interaction.user.id] } : { parse: [] }
+      });
+    }
+  } catch (error) {
+    console.error('Falha ao publicar candidatura:', error);
+    saveData();
+    const retry = new ButtonBuilder()
+      .setCustomId('application:next:4')
+      .setLabel('Tentar enviar novamente')
+      .setEmoji('🔄')
+      .setStyle(ButtonStyle.Primary);
+    return await interaction.editReply({
+      content: '❌ Não consegui enviar o formulário à equipe. Suas respostas continuam salvas; tente novamente ou avise um supervisor.',
+      components: [new ActionRowBuilder().addComponents(retry)]
+    });
+  }
+
+  data.applications ||= [];
+  data.applications.push(application);
+  delete data.formSessions[interaction.user.id];
+  saveData();
+  recordAudit(interaction.guild, 'application_submitted', interaction.user.id,
+    `Candidatura de staff enviada • protocolo ${applicationId}.`,
+    { targetId: interaction.user.id, meta: { applicationId } }
+  );
+  return await interaction.editReply({
+    content: '✅ Formulário enviado à equipe! Obrigado pelo interesse na DAWN STORE.',
+    components: []
+  });
+}
+
+async function handleOrderCloseButton(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const orderId = interaction.customId.slice('order:close:'.length);
+  const order = data.orders[orderId];
+  if (!order || order.channelId !== interaction.channelId || order.guildId !== interaction.guildId) {
+    return await interaction.editReply('Pedido não encontrado neste ticket.');
+  }
+  const member = await interaction.guild.members.fetch(interaction.user.id);
+  if (!isSalesStaff(member)) {
+    return await interaction.editReply('Somente a equipe autorizada pode encerrar o atendimento.');
+  }
+  if (order.assignedTo && order.assignedTo !== interaction.user.id && !isOrderManager(member)) {
+    return await interaction.editReply(`Este atendimento está sob responsabilidade de <@${order.assignedTo}>. Um supervisor pode encerrar no lugar dele.`);
+  }
+  if (!order.assignedTo && !isOrderManager(member)) {
+    return await interaction.editReply('Um supervisor precisa encerrar este ticket porque nenhum atendente o assumiu.');
+  }
+  if (order.deleteScheduledAt || order.closeRequestedAt) {
+    return await interaction.editReply('Já existe uma solicitação de encerramento aguardando a decisão do cliente.');
+  }
+
+  order.closeRequestedBy = interaction.user.id;
+  order.closeRequestedAt = new Date().toISOString();
+  saveData();
+  await interaction.channel.send({
+    content: `🔒 <@${order.userId}>, o atendimento foi encerrado por <@${interaction.user.id}>.\n\n**Deseja excluir este ticket?** Somente você pode escolher:`,
+    components: [buildCloseDecisionRow(orderId)],
+    allowedMentions: { users: [order.userId, interaction.user.id] }
+  });
+  return await interaction.editReply('✅ Encerramento solicitado. Agora o cliente precisa escolher Sim ou Não.');
+}
+
+async function handleOrderDeleteDecision(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const [, , decision, orderId] = interaction.customId.split(':');
+  const order = data.orders[orderId];
+  if (!order || order.channelId !== interaction.channelId || order.guildId !== interaction.guildId) {
+    return await interaction.editReply('Pedido não encontrado neste ticket.');
+  }
+  if (order.userId !== interaction.user.id) {
+    return await interaction.editReply('⛔ Só o cliente deste ticket pode escolher se ele será excluído.');
+  }
+  if (!order.closeRequestedAt || order.deleteScheduledAt) {
+    return await interaction.editReply('Não há uma solicitação de exclusão aguardando sua decisão.');
+  }
+
+  if (decision === 'yes') {
+    order.closeAcceptedAt = new Date().toISOString();
+    order.closeAcceptedBy = interaction.user.id;
+    order.deleteScheduledAt = Date.now() + 20_000;
+    saveData();
+    await interaction.message.edit({ components: [] }).catch(() => {});
+    const components = [];
+    if (!order.ratingAt) {
+      const ratingRow = new ActionRowBuilder().addComponents(
+        ...[1, 2, 3, 4, 5].map(score => new ButtonBuilder()
+          .setCustomId(`rating:${score}:${orderId}`)
+          .setLabel(String(score))
+          .setEmoji('⭐')
+          .setStyle(score >= 4 ? ButtonStyle.Success : score <= 2 ? ButtonStyle.Danger : ButtonStyle.Secondary))
+      );
+      components.push(ratingRow);
+    }
+    await interaction.channel.send({
+      content: `<@${order.userId}> 💬 **Você ficou satisfeito com a DAWN STORE?**`,
+      embeds: [embed('⭐ AVALIE SUA EXPERIÊNCIA', 'Sua opinião é importante. Escolha de 1 a 5 estrelas antes que o ticket seja excluído.')],
+      components,
+      allowedMentions: { users: [order.userId] }
+    });
+    const deleteAt = Math.floor(order.deleteScheduledAt / 1000);
+    await interaction.channel.send({
+      content: `🗑️ Exclusão confirmada. Este ticket será apagado <t:${deleteAt}:R> (em 20 segundos).`,
+      allowedMentions: { parse: [] }
+    });
+    return await interaction.editReply('✅ Confirmado! O ticket será excluído em 20 segundos.');
+  }
+
+  if (decision === 'no') {
+    order.closeDeclinedAt = new Date().toISOString();
+    order.closeRequestedAt = null;
+    order.closeRequestedBy = null;
+    order.deleteScheduledAt = null;
+    saveData();
+    await interaction.message.edit({ components: [] }).catch(() => {});
+    await interaction.channel.permissionOverwrites.edit(order.userId, {
+      SendMessages: true,
+      AttachFiles: true
+    }).catch(console.error);
+    await interaction.channel.send({
+      content: `↩️ <@${order.userId}> decidiu manter este ticket. O canal continuará aberto para resolver qualquer pendência.`,
+      allowedMentions: { users: [order.userId] }
+    });
+    return await interaction.editReply('✅ Certo. O ticket continuará aberto e não será excluído.');
+  }
+
+  return await interaction.editReply('Escolha inválida.');
+}
+
+async function processDueTicketClosures(bot) {
+  const now = Date.now();
+  const due = Object.values(data.orders).filter(order =>
+    Number(order.deleteScheduledAt) > 0 && Number(order.deleteScheduledAt) <= now
+  );
+  for (const order of due) {
+    if (ticketDeletionLocks.has(order.id)) continue;
+    ticketDeletionLocks.add(order.id);
+    try {
+      const guild = bot.guilds.cache.get(order.guildId)
+        || await bot.guilds.fetch(order.guildId).catch(() => null);
+      if (!guild) continue;
+      const channel = guild.channels.cache.get(order.channelId)
+        || await guild.channels.fetch(order.channelId).catch(() => null);
+      if (!channel) {
+        order.deleteScheduledAt = null;
+        order.deletedAt = new Date().toISOString();
+        saveData();
+        continue;
+      }
+      await channel.delete('Cliente confirmou a exclusão do ticket após o encerramento do atendimento');
+    } catch (error) {
+      console.error(`Falha ao excluir ticket agendado ${order.id}:`, error.message);
+    } finally {
+      ticketDeletionLocks.delete(order.id);
+    }
+  }
+}
+
 const commands = [
   new SlashCommandBuilder()
     .setName('ping')
