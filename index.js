@@ -1047,7 +1047,14 @@ function auditActionLabel(action) {
     loyalty_manual_credit: 'Crédito manual do Clube DAWN',
     coupon_created: 'Cupom promocional criado',
     coupon_disabled: 'Cupom promocional desativado',
-    coupon_applied: 'Cupom aplicado a pedido'
+    coupon_applied: 'Cupom aplicado a pedido',
+    support_ticket_created: 'Ticket de suporte criado',
+    support_ticket_claimed: 'Ticket de suporte assumido',
+    support_ticket_resolved: 'Ticket de suporte resolvido',
+    support_internal_note: 'Nota interna de suporte adicionada',
+    staff_track_changed: 'Trilha de funcionário alterada',
+    doubts_channel_set: 'Canal público de dúvidas configurado',
+    support_panel_published: 'Painel de dúvidas publicado'
   };
   return labels[action] || String(action || 'Atividade registrada');
 }
@@ -4064,6 +4071,20 @@ client.once(Events.ClientReady, async bot => {
   const configuredGuild = bot.guilds.cache.get(GUILD_ID)
     || await bot.guilds.fetch(GUILD_ID).catch(() => null);
   if (configuredGuild) {
+    await configuredGuild.channels.fetch().catch(() => null);
+    const configuredDoubts = data.settings?.doubtsChannelId
+      ? (configuredGuild.channels.cache.get(data.settings.doubtsChannelId) || await configuredGuild.channels.fetch(data.settings.doubtsChannelId).catch(() => null))
+      : findTextChannelByName(configuredGuild, 'duvidas');
+    if (configuredDoubts?.type === ChannelType.GuildText) {
+      try {
+        await configurePublicReadOnlyChannel(configuredGuild, configuredDoubts, 'entrada pública de dúvidas');
+        data.settings.doubtsChannelId = configuredDoubts.id;
+        saveData();
+        console.log('📨 Canal público de dúvidas protegido: #' + configuredDoubts.name + '. Publique o painel com /duvidas-painel.');
+      } catch (error) {
+        console.error('Falha ao configurar o canal de dúvidas:', error.message);
+      }
+    }
     for (const [channelId, purpose, roleKeys] of [
       [data.settings?.performanceChannelId, 'funcionamento da loja', Object.keys(ROLE_ALIASES)],
       [data.settings?.deliveryChannelId, 'entregas concluídas', ['moderators', 'supervisors', 'recruit']]
@@ -5943,7 +5964,7 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (command === 'evidencia-ticket') {
-      if (!member || !isSalesStaff(member)) {
+      if (!member || (!isSalesStaff(member) && !isSupportStaff(member))) {
         return await interaction.reply({
           content: '⛔ Somente a STAFF autorizada pode exportar evidências de tickets.',
           flags: MessageFlags.Ephemeral
@@ -5957,8 +5978,9 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       const orderId = interaction.options.getString('pedido', true).trim();
-      const order = data.orders?.[orderId];
-      if (!order || order.guildId !== guild.id || order.type !== 'trade') {
+      const order = data.orders?.[orderId] || data.supportTickets?.[orderId];
+      if (!order || order.guildId !== guild.id || !['trade', 'support'].includes(order.type) ||
+          (order.type === 'support' && !isSupportStaff(member)) || (order.type === 'trade' && !isSalesStaff(member))) {
         return await interaction.reply({
           content: '❌ Não encontrei esse pedido de venda neste servidor.',
           flags: MessageFlags.Ephemeral
@@ -6044,10 +6066,10 @@ client.on(Events.InteractionCreate, async interaction => {
   }
 });
 
-function findTradeOrderForEvidence(channelId) {
-  return Object.values(data.orders || {}).find(item =>
-    item.channelId === channelId && item.type === 'trade'
-  ) || null;
+function findTicketForEvidence(channelId) {
+  const trade = Object.values(data.orders || {}).find(item => item.channelId === channelId && item.type === 'trade');
+  if (trade) return trade;
+  return getSupportTicketByChannel(data, channelId);
 }
 
 function ticketMessageSnapshot(message, order) {
@@ -6119,9 +6141,9 @@ function appendEvidenceSnapshot(lines, label, snapshot) {
 
 function buildTicketEvidenceTranscript(order, evidence) {
   const customer = order.username || order.userId || 'Cliente desconhecido';
-  const items = order.items?.length
-    ? order.items.map(item => item.fruit).join(' + ')
-    : order.fruit;
+  const items = order.type === 'support'
+    ? (order.title || 'Dúvida de suporte')
+    : (order.items?.length ? order.items.map(item => item.fruit).join(' + ') : order.fruit);
   const lines = [
     'DAWN STORE — REGISTRO DE SEGURANÇA DO TICKET',
     'Pedido: ' + order.id,
@@ -6176,7 +6198,7 @@ client.on(Events.MessageCreate, async message => {
   try {
     if (!message.guild) return;
 
-    const order = findTradeOrderForEvidence(message.channelId);
+    const order = findTicketForEvidence(message.channelId);
     if (order) {
       recordTicketEvidenceSafely(
         order,
@@ -6189,7 +6211,7 @@ client.on(Events.MessageCreate, async message => {
 
     if (message.author.bot) return;
     if (await storeApplicationResponseMessage(message)) return;
-    if (!order || order.status !== 'open' || order.firstResponseAt) return;
+    if (!order || order.type !== 'trade' || order.status !== 'open' || order.firstResponseAt) return;
 
     const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
     if (!member || !isSalesStaff(member)) return;
@@ -6220,7 +6242,7 @@ client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
   try {
     const message = newMessage.partial ? await newMessage.fetch().catch(() => null) : newMessage;
     if (!message?.guild) return;
-    const order = findTradeOrderForEvidence(message.channelId);
+    const order = findTicketForEvidence(message.channelId);
     if (!order || !isTicketEvidenceEnabled()) return;
 
     const after = ticketMessageSnapshot(message, order);
@@ -6248,7 +6270,7 @@ client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
 client.on(Events.MessageDelete, message => {
   try {
     if (!message.guild) return;
-    const order = findTradeOrderForEvidence(message.channelId);
+    const order = findTicketForEvidence(message.channelId);
     if (!order || !isTicketEvidenceEnabled()) return;
     const snapshot = ticketMessageSnapshot(message, order);
     recordTicketEvidenceSafely(order, message, 'message_deleted', {
@@ -6265,7 +6287,7 @@ client.on(Events.MessageDelete, message => {
 client.on(Events.MessageBulkDelete, (messages, channel) => {
   try {
     const channelId = channel?.id || messages.first()?.channelId;
-    const order = findTradeOrderForEvidence(channelId);
+    const order = findTicketForEvidence(channelId);
     if (!order || !isTicketEvidenceEnabled()) return;
     for (const message of messages.values()) {
       const snapshot = ticketMessageSnapshot(message, order);
