@@ -3117,7 +3117,11 @@ client.on(Events.InteractionCreate, async interaction => {
       if (missing.length) {
         return await interaction.reply({
           content: `🔒 Não consegui publicar em ${channel}. Libere estas permissões para o bot: **${missing.join(', ')}**. Você também pode escolher outro canal no campo \`canal\`.`,
-          flags: MessageFlags.Epheme      const color = isChristmasTheme() ? 0xB93838 : GOLD;
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      const color = isChristmasTheme() ? 0xB93838 : GOLD;
       const rulesDescription = [
         '**1. Respeito a todos**',
         '— Trate clientes e equipe com educação. Ofensas, provocações e ataques pessoais não serão tolerados.',
@@ -3188,8 +3192,6 @@ client.on(Events.InteractionCreate, async interaction => {
           'Dúvidas ou problemas? Utilize os canais oficiais da DAWN STORE.'
         ].join('\\n'),
         color
-      );,
-        color
       );
 
       try {
@@ -3206,7 +3208,7 @@ client.on(Events.InteractionCreate, async interaction => {
       }
 
       return await interaction.reply({
-        content: `✅ As 6 regras da DAWN STORE foram publicadas em ${channel}.`,
+        content: `✅ As 15 regras e o sistema de punições da DAWN STORE foram publicados em ${channel}.`,
         flags: MessageFlags.Ephemeral
       });
     }
