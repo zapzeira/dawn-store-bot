@@ -3542,6 +3542,10 @@ const commands = [
     .setName('suporte-solicitacoes')
     .setDescription('Lista pedidos voluntários de entrada no Suporte Geral'),
   new SlashCommandBuilder()
+    .setName('suporte-aprovar-geral')
+    .setDescription('Aprova a mudança voluntária para Suporte Geral')
+    .addUserOption(o => o.setName('membro').setDescription('Membro que solicitou a mudança').setRequired(true)),
+  new SlashCommandBuilder()
     .setName('suporte-recusar-geral')
     .setDescription('Recusa uma solicitação voluntária para Suporte Geral')
     .addUserOption(o => o.setName('membro').setDescription('Membro que solicitou a mudança').setRequired(true))
@@ -4834,6 +4838,29 @@ client.on(Events.InteractionCreate, async interaction => {
         flags: MessageFlags.Ephemeral,
         allowedMentions: { parse: [] }
       });
+    }
+
+    if (command === 'suporte-aprovar-geral') {
+      if (!member || !isSupportGeneral(member)) return await interaction.reply({ content: '⛔ Somente Suporte Geral e liderança podem aprovar solicitações.', flags: MessageFlags.Ephemeral });
+      const target = await guild.members.fetch(interaction.options.getUser('membro', true).id).catch(() => null);
+      if (!target) return await interaction.reply({ content: 'Membro não encontrado.', flags: MessageFlags.Ephemeral });
+      const doubtsRole = findRole(guild, 'support');
+      const generalRole = findRole(guild, 'supportGeneral');
+      if (!doubtsRole || !generalRole || !target.roles.cache.has(doubtsRole.id)) return await interaction.reply({ content: 'O membro precisa estar no cargo Suporte de Dúvidas.', flags: MessageFlags.Ephemeral });
+      if (!target.roles.cache.has(doubtsRole.id) || !listSupportGeneralRequests(data).some(item => item.userId === target.id)) {
+        return await interaction.reply({ content: 'Não existe solicitação voluntária pendente deste membro.', flags: MessageFlags.Ephemeral });
+      }
+      if (!doubtsRole.editable || !generalRole.editable) return await interaction.reply({ content: '❌ O cargo do bot precisa ficar acima de Suporte de Dúvidas e Suporte Geral.', flags: MessageFlags.Ephemeral });
+      try {
+        await target.roles.remove(doubtsRole, 'Solicitação voluntária aprovada por ' + interaction.user.tag);
+        await target.roles.add(generalRole, 'Solicitação voluntária aprovada por ' + interaction.user.tag);
+      } catch (error) {
+        return await interaction.reply({ content: '❌ Não consegui atualizar os cargos: ' + String(error.message || error).slice(0, 180), flags: MessageFlags.Ephemeral });
+      }
+      decideSupportGeneralRequest(data, target.id, member.id, true, 'Aprovado pelo Suporte Geral/liderança.');
+      saveData();
+      recordAudit(guild, 'staff_track_changed', member.id, target.user.tag + ': Suporte de Dúvidas → Suporte Geral (solicitação voluntária aprovada).', { targetId: target.id, meta: { track: 'support_general' } });
+      return await interaction.reply({ content: '✅ <@' + target.id + '> entrou no **Suporte Geral** por solicitação própria, aprovada por <@' + member.id + '>.', flags: MessageFlags.Ephemeral, allowedMentions: { users: [target.id, member.id] } });
     }
 
     if (command === 'suporte-recusar-geral') {
