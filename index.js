@@ -161,10 +161,10 @@ function emvField(id, value) {
 function normalizePixLabel(value, maxLength, label) {
   const normalized = String(value || '')
     .normalize('NFD')
-    .replace(/[\\u0300-\\u036f]/g, '')
+    .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase()
     .replace(/[^A-Z0-9 .&/-]/g, ' ')
-    .replace(/\\s+/g, ' ')
+    .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLength);
   if (!normalized) throw new Error(label + ' do Pix não foi configurado corretamente.');
@@ -187,7 +187,7 @@ function pixCrc16(payload) {
 // O pagamento continua dependendo da conferência manual da equipe.
 function buildPixPayload({ key, holder, city, amount, orderId }) {
   const pixKey = String(key || '').trim();
-  if (!pixKey || /\\s/.test(pixKey) || Buffer.byteLength(pixKey, 'utf8') > 77) {
+  if (!pixKey || /\s/.test(pixKey) || Buffer.byteLength(pixKey, 'utf8') > 77) {
     throw new Error('PIX_KEY inválida para gerar o QR Code.');
   }
   const merchantName = normalizePixLabel(holder, 25, 'PIX_HOLDER');
