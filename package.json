@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "node index.js",
-    "check": "node --check index.js && node --check db.js && node --check dawn-analytics.js && node --check ticket-evidence.js",
+    "check": "node --check index.js && node --check db.js && node --check dawn-analytics.js && node --check ticket-evidence.js && node --check support-center.js",
     "test": "node --test"
   },
   "dependencies": {
