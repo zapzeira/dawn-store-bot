@@ -1859,11 +1859,11 @@ function buildStorePanel() {
     christmas ? 0xB93838 : GOLD
   );
 
-  panel.setAuthor({
-    name: "DAWN STORE • CATÁLOGO OFICIAL",
-    iconURL: client.user?.displayAvatarURL({ extension: "png", size: 128 })
-  });
-  panel.setThumbnail(client.user?.displayAvatarURL({ extension: "png", size: 256 }) || null);
+  if (client.user) {
+    const botAvatar = client.user.displayAvatarURL({ extension: "png", size: 256 });
+    panel.setAuthor({ name: "DAWN STORE • CATÁLOGO OFICIAL", iconURL: botAvatar });
+    panel.setThumbnail(botAvatar);
+  }
 
   panel.addFields(
     {
