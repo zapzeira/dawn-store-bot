@@ -3145,8 +3145,17 @@ async function handlePixProductSelect(interaction) {
     payment.addFields({
       name: "🎖️ Desconto Clube DAWN",
       value: order.loyaltyDiscountPercent + "% OFF • De " +
-        money(order.basePrice || price) + " por " + money(price) +
+        money(order.basePrice || price) + " por " +
+        money(Number(order.loyaltyPriceBeforeCoupon) > 0 ? order.loyaltyPriceBeforeCoupon : Math.max(0, Number(order.basePrice || price) - Number(order.loyaltyDiscountAmount || 0))) +
         " • Economia de " + money(order.loyaltyDiscountAmount || 0),
+      inline: false
+    });
+  }
+  if (order.couponCode) {
+    payment.addFields({
+      name: "🎟️ Cupom " + order.couponCode,
+      value: order.couponDiscountPercent + "% OFF • Economia adicional de " +
+        money(order.couponDiscountAmount || 0) + " • Total final " + money(price),
       inline: false
     });
   }
