@@ -1686,12 +1686,14 @@ async function handleCustomerRating(interaction) {
 function formatStaffPerformance(members, metrics) {
   const metricById = new Map(metrics.map(item => [item.id, item]));
   const rows = members.map(member => metricById.get(member.id)).filter(Boolean);
-  const active = rows.filter(item => item.completed || item.firstResponses || item.claimed || item.friendChecks || item.pixVerified);
+  const active = rows.filter(item => item.completed || item.firstResponses || item.claimed || item.friendChecks || item.pixVerified || item.supportClaimed || item.supportResolved || item.supportEscalated || item.supportReopened);
   const inactive = rows.filter(item => !item.lastActivityAt);
   const top = active.slice(0, 8).map((item, index) => {
     const rating = item.averageRating === null ? 'sem nota' : `${item.averageRating.toFixed(1)}/5 (${item.ratingCount})`;
     const response = item.averageResponseMinutes === null ? '—' : `${item.averageResponseMinutes.toFixed(0)} min`;
-    return `**${index + 1}.** <@${item.id}> (${item.role}) — ${item.completed} entrega(s), ${item.firstResponses} primeira(s) resposta(s), nota ${rating}, resposta média ${response}`;
+    const supportWork = (item.supportClaimed || 0) + (item.supportResolved || 0) + (item.supportEscalated || 0) + (item.supportReopened || 0);
+    const supportSummary = supportWork ? `, ${item.supportResolved || 0} suporte(s) resolvido(s), ${item.supportEscalated || 0} encaminhamento(s)` : '';
+    return `**${index + 1}.** <@${item.id}> (${item.role}) — ${item.completed} entrega(s), ${item.firstResponses} primeira(s) resposta(s)${supportSummary}, nota ${rating}, resposta média ${response}`;
   });
   return {
     top: top.length ? top.join('\n') : 'Ainda não há atividade suficiente para montar um ranking confiável.',
