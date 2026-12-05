@@ -5457,14 +5457,77 @@ client.on(Events.InteractionCreate, async interaction => {
   }
 });
 
-// Tickets de candidatura: registra as respostas do candidato no canal privado.
-// Tickets de venda: mede somente a primeira resposta da equipe.
+function findTradeOrderForEvidence(channelId) {
+  return Object.values(data.orders || {}).find(item =>
+    item.channelId === channelId && item.type === 'trade'
+  ) || null;
+}
+
+function ticketMessageSnapshot(message, order) {
+  const author = message.author || null;
+  return {
+    authorId: author?.id || null,
+    authorTag: author?.tag || author?.username || 'Autor indisponível',
+    authorType: author?.id === order.userId ? 'CLIENTE' : author?.bot ? 'BOT' : 'STAFF/OUTRO',
+    isBot: Boolean(author?.bot),
+    content: typeof message.content === 'string' ? message.content : '',
+    createdAt: message.createdAt?.toISOString?.() || null,
+    editedAt: message.editedAt?.toISOString?.() || null,
+    attachments: [...(message.attachments?.values?.() || [])].map(file => ({
+      name: file.name || 'arquivo',
+      url: file.url || null,
+      contentType: file.contentType || null,
+      size: Number(file.size) || 0
+    })),
+    embeds: [...(message.embeds || [])].map(item => ({
+      title: item.title || null,
+      description: item.description || null,
+      url: item.url || null,
+      fields: (item.fields || []).map(field => ({
+        name: field.name || '',
+        value: field.value || ''
+      }))
+    }))
+  };
+}
+
+function recordTicketEvidenceSafely(order, message, event, payload, timestamp) {
+  if (!order || !isTicketEvidenceEnabled()) return;
+  try {
+    appendTicketEvidence({
+      orderId: order.id,
+      channelId: order.channelId,
+      messageId: message?.id || '',
+      event,
+      timestamp: timestamp || new Date().toISOString(),
+      payload
+    });
+  } catch (error) {
+    console.error(`Falha ao registrar evidência do pedido ${order.id}:`, error.message);
+  }
+}
+
+// Registra mensagens de tickets de venda antes das métricas de primeira resposta.
+// O conteúdo fica criptografado no disco; a exportação é restrita à equipe.
 client.on(Events.MessageCreate, async message => {
   try {
-    if (!message.guild || message.author.bot) return;
+    if (!message.guild) return;
+
+    const order = findTradeOrderForEvidence(message.channelId);
+    if (order) {
+      recordTicketEvidenceSafely(
+        order,
+        message,
+        'message',
+        ticketMessageSnapshot(message, order),
+        message.createdAt?.toISOString?.() || new Date().toISOString()
+      );
+    }
+
+    if (message.author.bot) return;
     if (await storeApplicationResponseMessage(message)) return;
-    const order = Object.values(data.orders).find(item => item.channelId === message.channelId && item.status === 'open' && item.type === 'trade');
-    if (!order || order.firstResponseAt) return;
+    if (!order || order.status !== 'open' || order.firstResponseAt) return;
+
     const member = message.member || await message.guild.members.fetch(message.author.id).catch(() => null);
     if (!member || !isSalesStaff(member)) return;
     if (order.assignedTo && order.assignedTo !== message.author.id && !isOrderManager(member)) return;
@@ -5485,7 +5548,72 @@ client.on(Events.MessageCreate, async message => {
     if (original) await original.edit({ embeds: [buildOrderEmbed(order)] }).catch(() => {});
     await refreshQueueDisplays(message.guild);
   } catch (error) {
-    console.error('Falha ao registrar primeira resposta do ticket:', error);
+    console.error('Falha ao registrar mensagem ou primeira resposta do ticket:', error);
+  }
+});
+
+// Preserva o estado anterior e o novo conteúdo quando alguém edita uma mensagem.
+client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
+  try {
+    const message = newMessage.partial ? await newMessage.fetch().catch(() => null) : newMessage;
+    if (!message?.guild) return;
+    const order = findTradeOrderForEvidence(message.channelId);
+    if (!order || !isTicketEvidenceEnabled()) return;
+
+    const after = ticketMessageSnapshot(message, order);
+    const before = oldMessage.partial ? null : ticketMessageSnapshot(oldMessage, order);
+    if (before &&
+        before.content === after.content &&
+        JSON.stringify(before.attachments) === JSON.stringify(after.attachments) &&
+        JSON.stringify(before.embeds) === JSON.stringify(after.embeds)) return;
+
+    recordTicketEvidenceSafely(order, message, 'message_edited', {
+      authorId: after.authorId,
+      authorTag: after.authorTag,
+      authorType: after.authorType,
+      before,
+      after,
+      note: 'O registro original da mensagem permanece preservado.'
+    });
+  } catch (error) {
+    console.error('Falha ao registrar edição de mensagem do ticket:', error.message);
+  }
+});
+
+// Registra que uma mensagem foi removida. O evento do Discord não informa
+// com segurança quem executou a remoção; por isso o bot não atribui autoria.
+client.on(Events.MessageDelete, message => {
+  try {
+    if (!message.guild) return;
+    const order = findTradeOrderForEvidence(message.channelId);
+    if (!order || !isTicketEvidenceEnabled()) return;
+    const snapshot = ticketMessageSnapshot(message, order);
+    recordTicketEvidenceSafely(order, message, 'message_deleted', {
+      ...snapshot,
+      contentAvailableAtDeletion: !message.partial,
+      note: 'Remoção observada pelo bot. O Discord não informa neste evento quem executou a exclusão; a mensagem original permanece no registro, se já havia sido capturada.'
+    });
+  } catch (error) {
+    console.error('Falha ao registrar exclusão de mensagem do ticket:', error.message);
+  }
+});
+
+// Também registra exclusões em massa, preservando uma entrada por mensagem.
+client.on(Events.MessageBulkDelete, (messages, channel) => {
+  try {
+    const channelId = channel?.id || messages.first()?.channelId;
+    const order = findTradeOrderForEvidence(channelId);
+    if (!order || !isTicketEvidenceEnabled()) return;
+    for (const message of messages.values()) {
+      const snapshot = ticketMessageSnapshot(message, order);
+      recordTicketEvidenceSafely(order, message, 'message_bulk_deleted', {
+        ...snapshot,
+        contentAvailableAtDeletion: !message.partial,
+        note: 'Mensagem removida em exclusão em massa. O Discord não informa neste evento quem executou a exclusão.'
+      });
+    }
+  } catch (error) {
+    console.error('Falha ao registrar exclusão em massa do ticket:', error.message);
   }
 });
 
