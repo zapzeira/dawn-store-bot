@@ -3024,6 +3024,16 @@ const commands = [
     .addChannelOption(o => o.setName('canal').setDescription('Canal privado de entregas concluídas para a equipe').addChannelTypes(ChannelType.GuildText).setRequired(true)),
 
   new SlashCommandBuilder()
+    .setName('evidencia-ticket')
+    .setDescription('Exporta o registro criptografado de um ticket para a STAFF')
+    .addStringOption(o => o
+      .setName('pedido')
+      .setDescription('ID do pedido, por exemplo DS-12345678-ABCDEF')
+      .setRequired(true)
+      .setMaxLength(80)
+    ),
+
+  new SlashCommandBuilder()
     .setName('status-canais')
     .setDescription('Mostra os canais configurados para funcionamento e entregas'),
 
