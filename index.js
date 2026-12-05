@@ -4901,12 +4901,14 @@ client.on(Events.InteractionCreate, async interaction => {
       const doubtsRole = findRole(guild, 'support');
       const generalRole = findRole(guild, 'supportGeneral');
       if (!doubtsRole || !generalRole || !target.roles.cache.has(doubtsRole.id)) return await interaction.reply({ content: 'O membro precisa estar no cargo Suporte de Dúvidas.', flags: MessageFlags.Ephemeral });
-      if (!target.roles.cache.has(doubtsRole.id) || !listSupportGeneralRequests(data).some(item => item.userId === target.id)) {
+      if (!listSupportGeneralRequests(data).some(item => item.userId === target.id)) {
         return await interaction.reply({ content: 'Não existe solicitação voluntária pendente deste membro.', flags: MessageFlags.Ephemeral });
       }
-      if (!doubtsRole.editable || !generalRole.editable) return await interaction.reply({ content: '❌ O cargo do bot precisa ficar acima de Suporte de Dúvidas e Suporte Geral.', flags: MessageFlags.Ephemeral });
+      const moderationRoles = STAFF_ORDER.map(key => findRole(guild, key)).filter(role => role && target.roles.cache.has(role.id));
+      const rolesToRemove = [...moderationRoles, doubtsRole];
+      if ([...rolesToRemove, generalRole].some(role => !role.editable)) return await interaction.reply({ content: '❌ O cargo do bot precisa ficar acima dos cargos da equipe que serão alterados.', flags: MessageFlags.Ephemeral });
       try {
-        await target.roles.remove(doubtsRole, 'Solicitação voluntária aprovada por ' + interaction.user.tag);
+        await target.roles.remove(rolesToRemove, 'Solicitação voluntária aprovada por ' + interaction.user.tag);
         await target.roles.add(generalRole, 'Solicitação voluntária aprovada por ' + interaction.user.tag);
       } catch (error) {
         return await interaction.reply({ content: '❌ Não consegui atualizar os cargos: ' + String(error.message || error).slice(0, 180), flags: MessageFlags.Ephemeral });
