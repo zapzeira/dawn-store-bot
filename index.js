@@ -13,6 +13,9 @@ const {
   ButtonStyle,
   StringSelectMenuBuilder,
   UserSelectMenuBuilder,
+  ModalBuilder,
+  TextInputBuilder,
+  TextInputStyle,
   ChannelType,
   PermissionFlagsBits,
   MessageFlags
@@ -106,6 +109,7 @@ const STORE_BUNDLES = {
 const MAX_FRUIT_PRICE = 1000;
 const GIVEAWAY_CHECK_INTERVAL_MS = 30_000;
 const giveawayLocks = new Set();
+const ticketDeletionLocks = new Set();
 const STORE_BANNER_URL = process.env.STORE_BANNER_URL || '';
 let FRUIT_IMAGE_URLS = {};
 try {
@@ -367,11 +371,13 @@ function isChristmasTheme() {
 }
 
 function embed(title, description, color = GOLD) {
+  const christmas = isChristmasTheme();
+  const resolvedColor = christmas && color === GOLD ? 0xB93838 : color;
   return new EmbedBuilder()
-    .setColor(color)
+    .setColor(resolvedColor)
     .setTitle(title)
     .setDescription(description)
-    .setFooter({ text: 'DAWN STORE • Central de pedidos' })
+    .setFooter({ text: christmas ? '🎄 DAWN STORE • Boas festas • ❄️' : 'DAWN STORE • Central de pedidos' })
     .setTimestamp();
 }
 
@@ -946,7 +952,8 @@ async function handleCustomerRating(interaction) {
   const [, scoreRaw, orderId] = interaction.customId.split(':');
   const score = Number(scoreRaw);
   const order = data.orders[orderId];
-  if (!order || order.guildId !== interaction.guildId || order.channelId !== interaction.channelId || order.status !== 'completed') return interaction.editReply({ content: 'Este pedido não está disponível para avaliação.' });
+  const canRate = order && (order.status === 'completed' || (Boolean(order.closeAcceptedAt) && ['open', 'cancelled'].includes(order.status)));
+  if (!order || order.guildId !== interaction.guildId || order.channelId !== interaction.channelId || !canRate) return interaction.editReply({ content: 'Este pedido não está disponível para avaliação.' });
   if (order.userId !== interaction.user.id) return interaction.editReply({ content: 'Somente o cliente deste pedido pode avaliar.' });
   if (order.ratingAt) return interaction.editReply({ content: 'Você já avaliou este atendimento. Obrigado!' });
   if (!Number.isInteger(score) || score < 1 || score > 5) return interaction.editReply({ content: 'Nota inválida.' });
@@ -1484,7 +1491,12 @@ async function openOrder(interaction, info) {
           .setCustomId(`order:cancel:${orderId}`)
           .setLabel('Cancelar pedido')
           .setEmoji('❌')
-          .setStyle(ButtonStyle.Danger)
+          .setStyle(ButtonStyle.Danger),
+        new ButtonBuilder()
+          .setCustomId(`order:close:${orderId}`)
+          .setLabel('Encerrar atendimento')
+          .setEmoji('🔒')
+          .setStyle(ButtonStyle.Secondary)
       );
 
       const pingRoles = rolesFor(
@@ -1635,6 +1647,15 @@ const commands = [
         .addChannelTypes(ChannelType.GuildText)
         .setRequired(false)
     ),
+
+  new SlashCommandBuilder()
+    .setName('ticket-formulario')
+    .setDescription('Publica o painel de candidatura da equipe'),
+
+  new SlashCommandBuilder()
+    .setName('publicar-regras')
+    .setDescription('Publica as regras resumidas da DAWN STORE')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal para publicar; por padrão, o canal atual').addChannelTypes(ChannelType.GuildText).setRequired(false)),
 
   new SlashCommandBuilder()
     .setName('estoque')
@@ -2169,7 +2190,7 @@ async function handleOrderButton(interaction) {
       ).catch(console.error);
 
       await interaction.message.edit({
-        components: []
+        components: [buildCloseTicketRow(orderId)]
       }).catch(console.error);
 
       const ratingRow = new ActionRowBuilder().addComponents(
@@ -2236,7 +2257,7 @@ async function handleOrderButton(interaction) {
       ).catch(console.error);
 
       await interaction.message.edit({
-        components: []
+        components: [buildCloseTicketRow(orderId)]
       }).catch(console.error);
 
       await log(
@@ -2330,6 +2351,11 @@ client.on(Events.ChannelDelete, channel => {
 
 client.on(Events.InteractionCreate, async interaction => {
   try {
+
+    if (interaction.isButton() && interaction.customId.startsWith('application:')) return await handleApplicationButton(interaction);
+    if (interaction.isModalSubmit() && interaction.customId.startsWith('application:modal:')) return await handleApplicationModalSubmit(interaction);
+    if (interaction.isButton() && interaction.customId.startsWith('order:close:')) return await handleOrderCloseButton(interaction);
+    if (interaction.isButton() && interaction.customId.startsWith('order:delete:')) return await handleOrderDeleteDecision(interaction);
 
     // AVISO DE REPOSIÇÃO DE FRUTA
     if (interaction.isButton() && interaction.customId.startsWith('stock:watch:')) {
@@ -2587,6 +2613,34 @@ client.on(Events.InteractionCreate, async interaction => {
         content: `✅ Painel publicado em ${channel}.`,
         flags: MessageFlags.Ephemeral
       });
+    }
+
+    if (command === 'ticket-formulario') {
+      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Somente supervisores autorizados podem publicar o formulário.', flags: MessageFlags.Ephemeral });
+      await guild.channels.fetch().catch(() => null);
+      const panelChannel = findTextChannelByName(guild, 'fazer formulário');
+      const destination = findTextChannelByName(guild, 'formulário');
+      if (!panelChannel || !destination) return await interaction.reply({ content: '❌ Preciso encontrar os canais ❄️・fazer-formulário e 📝・formulário. Confira os nomes.', flags: MessageFlags.Ephemeral });
+      if (!applicationChannelIsPrivate(destination, guild)) return await interaction.reply({ content: '🔒 O canal 📝・formulário precisa estar oculto para @everyone, pois recebe dados pessoais.', flags: MessageFlags.Ephemeral });
+      const panelEmbed = embed('❄️ DAWN STORE | RECRUTAMENTO', 'Quer fazer parte da equipe?\n\n📝 São **20 perguntas**, divididas em 4 etapas.\n🔒 Suas respostas serão enviadas somente ao canal privado da equipe.\n\nClique abaixo para começar sua candidatura.', isChristmasTheme() ? 0xB93838 : GOLD);
+      const startButton = new ButtonBuilder().setCustomId('application:start').setLabel('Começar formulário').setEmoji('📝').setStyle(ButtonStyle.Success);
+      await panelChannel.send({ embeds: [panelEmbed], components: [new ActionRowBuilder().addComponents(startButton)] });
+      return await interaction.reply({ content: `✅ Painel publicado em ${panelChannel}. As respostas serão encaminhadas para ${destination}.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'publicar-regras') {
+      if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Somente supervisores autorizados podem publicar as regras.', flags: MessageFlags.Ephemeral });
+      const channel = interaction.options.getChannel('canal') || interaction.channel;
+      const rules = embed(`${isChristmasTheme() ? '🎄' : '📜'} DAWN STORE | REGRAS DA LOJA`,
+        '**1. Compra e preço** — Confira fruta, valor e detalhes antes de confirmar o pedido.\n\n' +
+        '**2. Pagamento** — Pague somente pela cobrança Pix enviada pela equipe dentro do ticket oficial. Nunca envie dinheiro a terceiros.\n\n' +
+        '**3. Entrega** — Informe seu nick correto do Roblox e combine a troca pelo ticket. Não compartilhe senha, código ou acesso à sua conta.\n\n' +
+        '**4. Estoque e espera** — A disponibilidade é conferida pelo bot. Aguarde um atendente assumir o ticket e evite pedidos duplicados.\n\n' +
+        '**5. Segurança e respeito** — São proibidos golpes, spam, ameaças, discriminação e tentativas de enganar clientes ou equipe.\n\n' +
+        '**6. Problemas ou cancelamento** — Avise a equipe pelo ticket antes de confirmar a troca. Guarde o comprovante e não confirme uma entrega que ainda não recebeu.\n\n' +
+        'Dúvidas? Use os canais oficiais da DAWN STORE.', isChristmasTheme() ? 0xB93838 : GOLD);
+      await channel.send({ embeds: [rules], allowedMentions: { parse: [] } });
+      return await interaction.reply({ content: `✅ Regras publicadas em ${channel}.`, flags: MessageFlags.Ephemeral });
     }
 
     // PUBLICAR HIERARQUIA
@@ -3269,6 +3323,9 @@ client.once(Events.ClientReady, bot => {
   processDueGiveaways(bot).catch(error => console.error('Falha ao recuperar sorteios vencidos:', error));
   const timer = setInterval(() => processDueGiveaways(bot).catch(error => console.error('Falha ao encerrar sorteios:', error)), GIVEAWAY_CHECK_INTERVAL_MS);
   timer.unref?.();
+  processDueTicketClosures(bot).catch(error => console.error('Falha ao recuperar exclusões de tickets:', error));
+  const ticketTimer = setInterval(() => processDueTicketClosures(bot).catch(error => console.error('Falha ao excluir tickets encerrados:', error)), 5_000);
+  ticketTimer.unref?.();
 });
 
 // =========================================================
