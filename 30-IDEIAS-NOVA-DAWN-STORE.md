@@ -1,4 +1,4 @@
-# DAWN STORE — Hiper atualização e 30 recursos
+# DAWN STORE — Hiper atualização e recursos
 
 Esta lista separa recursos já presentes no bot das próximas melhorias. **Implementado** significa que existe no código desta versão; **Próxima etapa** é uma ideia ainda não anunciada como função ativa.
 
@@ -34,13 +34,14 @@ Esta lista separa recursos já presentes no bot das próximas melhorias. **Imple
 28. **Proteção de pedidos** — cancelamento e exclusão confirmada liberam a reserva conforme o fluxo registrado.
 29. **Registro de ações** — movimentações relevantes alimentam a auditoria persistente.
 30. **Tema sazonal** — tema automático de Natal em dezembro, com opção manual clássica ou natalina.
+31. **Alertas de estoque baixo** — supervisores definem um limite por fruta; a equipe recebe aviso no canal de logs quando as reservas ou vendas atingem esse nível, sem spam repetido.
+32. **Histórico de estoque** — trilha persistente de entradas, saídas manuais e vendas concluídas, com fruta, conta, quantidade e pedido relacionado.
+33. **Histórico de preços** — consulta das últimas alterações de valor por fruta, preservando preço anterior, novo preço, responsável e data.
+34. **Cupons promocionais** — códigos com percentual, validade, quantidade máxima de usos e pedido mínimo opcional.
+35. **Reserva e resgate seguro de cupons** — usos ficam reservados no ticket, são liberados ao cancelar e só são contabilizados quando a troca é concluída.
 
 ## Próximas etapas — ainda não implementadas
 
-- Alerta automático de estoque baixo com limite configurável.
-- Histórico detalhado de entradas e saídas por fruta.
-- Histórico comparativo de preços.
-- Cupons com validade, limite de usos e regras contra abuso.
 - Pontos de fidelidade calculados apenas após pedidos concluídos.
 - Níveis VIP com benefícios definidos e transparentes.
 - Programa de indicação com recompensa após compra válida.
@@ -62,6 +63,6 @@ git pull origin main && npm run check && npm start
 3. No Discord, execute `/ticket-painel` no canal da loja para atualizar o painel existente.
 4. Para os canais públicos, configure ou confirme `/configurar-estoque-novo` e `/configurar-desempenho`.
 
-Os novos favoritos, votos e alertas são gravados nas configurações persistentes do bot. A atualização de código não altera preços, inventário, contas, pedidos ou reservas já existentes.
+Os favoritos, votos, alertas, histórico, limites de estoque e cupons são gravados nas configurações persistentes do bot. A atualização de código não altera preços, inventário, contas, pedidos ou reservas já existentes.
 
-**Importante:** os alertas de preço dependem de a equipe reduzir o preço usando `/preco-definir`. Os avisos de estoque dependem da equipe cadastrar corretamente cada entrada com `/estoque-adicionar`. O código passou pela validação de sintaxe; as interações novas ainda precisam de teste dentro do servidor Discord.
+**Importante:** os alertas de preço dependem de a equipe reduzir o preço usando `/preco-definir`. Os avisos de estoque dependem da equipe cadastrar corretamente cada entrada com `/estoque-adicionar`. O código passou pela validação de sintaxe; os novos comandos e fluxos de cupom/alerta ainda precisam de teste dentro do servidor Discord. Históricos começam a registrar dados a partir desta versão; não há reconstrução automática de movimentações antigas.
