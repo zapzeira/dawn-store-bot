@@ -1833,6 +1833,20 @@ function formatStaffPerformance(members, metrics) {
 // CATEGORIAS E PERMISSÕES
 // =========================================================
 
+const SALES_TICKET_ROLE_KEYS = [
+  'owner', 'dawn', 'head', 'coordinatorGeneral', 'coordinatorSupervisors',
+  'admin', 'supervisors', 'modSenior'
+];
+
+function salesTicketRoles(guild) {
+  return rolesFor(guild, SALES_TICKET_ROLE_KEYS);
+}
+
+function salesCategoryOverwrites(guild, staffRoles) {
+  return ticketOverwrites(guild, guild.ownerId, staffRoles)
+    .filter(entry => entry.id !== guild.ownerId);
+}
+
 async function ensureCategory(guild, categoryName, staffRoles) {
   const overwrites = [
     {
@@ -1873,6 +1887,11 @@ async function ensureCategory(guild, categoryName, staffRoles) {
       type: ChannelType.GuildCategory,
       permissionOverwrites: overwrites
     });
+  } else {
+    await category.permissionOverwrites.set(
+      salesCategoryOverwrites(guild, staffRoles),
+      'DAWN STORE: atualizar quem pode acessar a categoria de pedidos'
+    );
   }
 
   return category;
@@ -2124,17 +2143,16 @@ async function ensureModerationRoles(guild) {
   }
   const supervisors = findRole(guild, 'supervisors');
   const recruit = findRole(guild, 'recruit');
-  if (!supervisors) {
-    throw new Error('Não encontrei Supervisores (Ticket On). Confira o nome exato do cargo.');
-  }
-  if (!recruit) {
-    throw new Error('Não encontrei Recruta (Vigilante). Confira o nome exato do cargo.');
+  if (!supervisors || !recruit) {
+    throw new Error('Não encontrei Supervisores (Ticket On) ou Recruta (Vigilante). Confira os nomes exatos.');
   }
   if (botMember.roles.highest.position <= supervisors.position ||
       botMember.roles.highest.position <= recruit.position) {
-    throw new Error('Mova o cargo do bot para cima de Supervisores (Ticket On) e Recruta (Vigilante) e execute novamente.');
+    throw new Error('Mova o cargo do bot para cima de Supervisores (Ticket On) e Recruta (Vigilante).');
   }
 
+  // Preserva a ordem que o dono organizou manualmente no Discord.
+  // Apenas cria um dos cinco cargos se realmente estiver faltando.
   const created = [];
   for (const definition of MODERATION_ROLE_DEFINITIONS) {
     let role = findRole(guild, definition.key);
@@ -2145,36 +2163,11 @@ async function ensureModerationRoles(guild) {
         hoist: true,
         mentionable: false,
         permissions: [],
-        reason: 'DAWN STORE: criação/atualização dos níveis da equipe'
+        reason: 'DAWN STORE: criar cargo de equipe que estava faltando'
       });
       created.push(role.name);
     }
   }
-
-  // Quatro níveis de liderança/experiência da moderação ficam abaixo de Supervisores (Ticket On).
-  const seniorityRoles = MODERATION_ROLE_DEFINITIONS.filter(role => role.key !== 'recruitMod');
-  for (const definition of [...seniorityRoles].reverse()) {
-    await guild.roles.fetch().catch(() => {});
-    const anchor = findRole(guild, 'supervisors');
-    const role = findRole(guild, definition.key);
-    if (!anchor || !role || !role.editable) {
-      throw new Error('Não consegui posicionar ' + definition.name + '. Confira a hierarquia do cargo do bot.');
-    }
-    await role.setPosition(anchor.position - 1, {
-      reason: 'DAWN STORE: organização da hierarquia de moderação'
-    });
-  }
-
-  // Recruta (Mod) fica exatamente acima de Recruta (Vigilante), preservando a trilha inferior.
-  await guild.roles.fetch().catch(() => {});
-  const recruitRole = findRole(guild, 'recruit');
-  const recruitModRole = findRole(guild, 'recruitMod');
-  if (!recruitRole || !recruitModRole || !recruitModRole.editable) {
-    throw new Error('Não consegui posicionar Recruta (Mod) acima de Recruta (Vigilante).');
-  }
-  await recruitModRole.setPosition(recruitRole.position + 1, {
-    reason: 'DAWN STORE: etapa de formação Recruta (Mod)'
-  });
 
   await guild.roles.fetch().catch(() => {});
   return {
@@ -2904,6 +2897,16 @@ async function openApplicationTicket(interaction, mode) {
   });
 }
 
+function applicationReviewRoles(guild) {
+  return [
+    'supervisors',
+    'coordinatorGeneral',
+    'coordinatorSupervisors',
+    'supervisorRecruits',
+    'dedicatedInspector'
+  ].map(key => findRole(guild, key)).filter(Boolean);
+}
+
 async function secureApplicationResultsChannel(guild, channel) {
   if (!channel || channel.type !== ChannelType.GuildText) {
     throw new Error("O canal de análise precisa ser um canal de texto.");
@@ -2914,23 +2917,34 @@ async function secureApplicationResultsChannel(guild, channel) {
     throw new Error("Não encontrei os cargos Supervisor Dawn, Supervisor Head e Supervisor Admin.");
   }
 
-  const allow = [
+  const fullAccess = [
     PermissionFlagsBits.ViewChannel,
     PermissionFlagsBits.SendMessages,
     PermissionFlagsBits.ReadMessageHistory,
     PermissionFlagsBits.EmbedLinks,
     PermissionFlagsBits.AttachFiles
   ];
+  const viewOnly = [
+    PermissionFlagsBits.ViewChannel,
+    PermissionFlagsBits.ReadMessageHistory
+  ];
   const ownerRole = findRole(guild, "owner");
+  const reviewRoles = applicationReviewRoles(guild)
+    .filter(role => !leadershipRoles.some(leader => leader.id === role.id));
   const overwrites = [
     { id: guild.roles.everyone.id, deny: [PermissionFlagsBits.ViewChannel] },
-    ...leadershipRoles.map(role => ({ id: role.id, allow })),
-    ...(ownerRole ? [{ id: ownerRole.id, allow }] : []),
-    { id: guild.ownerId, allow },
+    ...leadershipRoles.map(role => ({ id: role.id, allow: fullAccess })),
+    ...reviewRoles.map(role => ({
+      id: role.id,
+      allow: viewOnly,
+      deny: [PermissionFlagsBits.SendMessages, PermissionFlagsBits.SendMessagesInThreads]
+    })),
+    ...(ownerRole ? [{ id: ownerRole.id, allow: fullAccess }] : []),
+    { id: guild.ownerId, allow: fullAccess },
     {
       id: client.user.id,
       allow: [
-        ...allow,
+        ...fullAccess,
         PermissionFlagsBits.ManageChannels,
         PermissionFlagsBits.ManageMessages
       ]
@@ -2939,7 +2953,7 @@ async function secureApplicationResultsChannel(guild, channel) {
 
   await channel.permissionOverwrites.set(
     [...new Map(overwrites.map(entry => [entry.id, entry])).values()],
-    "DAWN STORE: restringir análise de candidaturas à liderança"
+    "DAWN STORE: liderança e inspetores podem consultar análise de candidaturas"
   );
   return channel;
 }
