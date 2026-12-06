@@ -1543,8 +1543,11 @@ async function handleSupportButton(interaction) {
 
 async function changeStaffTrack(actor, target, track) {
   const supportTrack = ['support_doubts', 'support_general', 'dedicated_inspector'].includes(track);
-  if (!isStaffManager(actor) || (supportTrack && !isSupportGeneral(actor))) {
-    return { ok: false, message: '⛔ Esta trilha só pode ser definida pela liderança ou responsável autorizado da área.' };
+  const recruitSupervisor = findRole(actor.guild, 'supervisorRecruits');
+  const canAssignDoubtsChoice = track === 'support_doubts' &&
+    recruitSupervisor && actor.roles.cache.has(recruitSupervisor.id);
+  if (!isStaffManager(actor) || (supportTrack && !isSupportGeneral(actor) && !canAssignDoubtsChoice)) {
+    return { ok: false, message: '⛔ Esta trilha só pode ser definida pela liderança ou pelo Supervisor dos Recrutas ao registrar a escolha de Suporte de Dúvidas.' };
   }
   if (target.id === target.guild.ownerId || target.id === actor.id || rankOf(target) <= rankOf(actor)) {
     return { ok: false, message: '⛔ Você só pode alterar a trilha de membros abaixo do seu próprio nível.' };
