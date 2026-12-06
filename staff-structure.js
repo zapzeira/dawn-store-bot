@@ -42,7 +42,6 @@ const PROMOTION_PATH = Object.freeze([
 ]);
 
 const HIERARCHY_GROUPS = Object.freeze([
-  { key: 'developer', label: '💻 Dev Geral' },
   { key: 'dawn', label: '🥇 Supervisor (Dawn)' },
   { key: 'head', label: '🥈 Supervisor (Head)' },
   { key: 'coordinatorGeneral', label: '🎁 Coordenador Geral' },
@@ -57,6 +56,7 @@ const HIERARCHY_GROUPS = Object.freeze([
   { key: 'support', label: '🎫 Suporte de Dúvidas' },
   { key: 'recruitMod', label: '🔰 Recruta (Mod)' },
   { key: 'recruit', label: '🔰 Recruta (Vigilante)' },
+  { key: 'developer', label: '💻 Dev Geral' },
   { key: 'team', label: '🛡️ Equipe Staff' }
 ]);
 
