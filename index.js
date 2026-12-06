@@ -2788,7 +2788,7 @@ function buildStorePanel() {
     (christmas
       ? "🎁 **Temporada especial da DAWN STORE!**\n"
       : "✨ **Bem-vindo à nova experiência DAWN STORE!**\n") +
-    "Escolha uma categoria, encontre sua fruta e abra seu pedido com segurança.\n\n" +
+    "Escolha uma categoria e monte seu carrinho com até quatro frutas diferentes no mesmo pedido.\n\n" +
     "🔎 Pesquise com **/buscar-fruta** • ⭐ Salve com **/favorito-adicionar**\n" +
     "🔔 Receba alertas de reposição e de queda de preço com **/alerta-preco**.\n" +
     "📦 O estoque é conferido e reservado antes da criação de cada ticket.\n" +
@@ -2805,7 +2805,7 @@ function buildStorePanel() {
   panel.addFields(
     {
       name: "🛒 COMO COMPRAR",
-      value: "① Escolha uma categoria e uma fruta.\n② O bot confere e reserva o estoque.\n③ Receba o QR Code Pix e o código copia e cola.\n④ A equipe confere o pagamento e realiza a entrega no ticket.",
+      value: "① Escolha uma categoria e uma fruta.\n② Use **Pegar mais uma fruta** para adicionar até quatro frutas diferentes.\n③ Confira o total e clique em **Ir para pagamento**.\n④ O bot reserva o estoque e abre o ticket para a cobrança Pix.",
       inline: false
     },
     {
@@ -2868,9 +2868,17 @@ function buildStorePanel() {
       }))
     ]);
 
+  const resenhaRow = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('resenha:random')
+      .setLabel('Puxar uma resenha')
+      .setEmoji('🎉')
+      .setStyle(ButtonStyle.Secondary)
+  );
+
   return {
     embeds: [panel],
-    components: [new ActionRowBuilder().addComponents(menu)]
+    components: [new ActionRowBuilder().addComponents(menu), resenhaRow]
   };
 }
 
