@@ -6,10 +6,11 @@ const {
   MODERATION_ROLE_DEFINITIONS,
   PROMOTION_PATH,
   HIERARCHY_GROUPS,
+  STAFF_COMMAND_GROUPS,
   buildStaffManualSections
 } = require('./staff-structure');
 
-test('defines the five current staff roles and the two progression milestones', () => {
+test('defines the five current intermediate roles and the agreed progression periods', () => {
   assert.equal(MODERATION_ROLE_DEFINITIONS.length, 5);
   assert.deepEqual(MODERATION_ROLE_DEFINITIONS.map(role => role.key), [
     'modChief', 'supervisorRecruits', 'dedicatedInspector', 'modSenior', 'recruitMod'
@@ -19,7 +20,7 @@ test('defines the five current staff roles and the two progression milestones', 
   assert.equal(PROMOTION_PATH.find(step => step.from === '⭐ Moderador Sênior').minimumDays, 37);
 });
 
-test('public hierarchy follows the updated role names and omits bots and owner role', () => {
+test('published hierarchy uses the current role names and omits owner and bots', () => {
   const text = HIERARCHY_GROUPS.map(group => group.label).join('\n');
   for (const title of [
     'Supervisor (Dawn)',
@@ -40,32 +41,46 @@ test('public hierarchy follows the updated role names and omits bots and owner r
     'Dev Geral'
   ]) assert.ok(text.includes(title), 'missing hierarchy title: ' + title);
   assert.doesNotMatch(text, /Dawnnight-owner|DAWN STORE|Loritta/i);
+  assert.ok(text.indexOf('Supervisor (Dawn)') < text.indexOf('Dev Geral'));
 });
 
-test('manual explains the separate recruit branches and dual support-inspector role', () => {
+test('manual explains punishment duties, sales tickets and form review as separate jobs', () => {
+  const sections = buildStaffManualSections([]);
+  const rendered = sections.map(section => section.title + '\n' + section.description).join('\n');
+  assert.match(rendered, /Moderadores \(Punidores\).*timeout, expulsão e gerenciamento de mensagens/s);
+  assert.match(rendered, /Moderador Sênior.*tickets de compra\/troca/s);
+  assert.match(rendered, /análise-formulários/);
+  assert.match(rendered, /mantém os dois cargos ao mesmo tempo/);
+  assert.match(rendered, /Diretor da DAWN STORE/);
+  assert.match(rendered, /Subdiretor e braço direito do Diretor/);
+});
+
+test('manual explains the recruit branch and progression timeframes', () => {
   const sections = buildStaffManualSections([]);
   const rendered = sections.map(section => section.title + '\n' + section.description).join('\n');
   assert.match(rendered, /pode escolher entre seguir na trilha de moderação \(Moderadores\/Punidores\) ou na trilha de atendimento \(Suporte de Dúvidas\)/);
-  assert.match(rendered, /manter os dois cargos ao mesmo tempo/);
   assert.match(rendered, /37 dias/);
+  assert.match(rendered, /30 dias/);
   assert.match(rendered, /7 dias/);
 });
 
-test('manual renders command descriptions and all groups include the new commands', () => {
+test('manual renders descriptions for configured staff commands', () => {
   const sections = buildStaffManualSections([
     { name: 'staff-trilha', description: 'Define a função de um membro.' },
-    { name: 'staff-cargos-configurar', description: 'Organiza a hierarquia.' },
+    { name: 'staff-cargos-configurar', description: 'Confere os cargos.' },
+    { name: 'staff-permissoes-configurar', description: 'Atualiza os acessos.' },
     { name: 'suporte-assumir', description: 'Assume o ticket de suporte.' }
   ]);
   const rendered = sections.map(section => section.title + '\n' + section.description).join('\n');
   assert.match(rendered, /\/staff-trilha/);
   assert.match(rendered, /\/staff-cargos-configurar/);
+  assert.match(rendered, /\/staff-permissoes-configurar/);
   assert.match(rendered, /\/suporte-assumir/);
-  assert.match(rendered, /Organiza a hierarquia/);
+  assert.match(rendered, /Atualiza os acessos/);
 });
 
-test('each command group has unique names', () => {
-  const { STAFF_COMMAND_GROUPS } = require('./staff-structure');
+test('every slash command group has unique names and lists the permission setup command', () => {
   const all = STAFF_COMMAND_GROUPS.flatMap(group => group.commands);
   assert.equal(new Set(all).size, all.length);
+  assert.ok(all.includes('staff-permissoes-configurar'));
 });
