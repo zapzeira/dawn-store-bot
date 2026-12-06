@@ -24,11 +24,21 @@ O script faz `git pull --ff-only origin main`, valida os arquivos e inicia o bot
 3. O bot salva o canal e a mensagem do painel.
 4. A cada 2 minutos, sincroniza disponibilidade, quantidades e informações de compra no mesmo painel. Não cria mensagens duplicadas.
 
-O comando `/loja` continua disponível para consultar o catálogo individualmente.
+O comando `/loja` continua disponível para consultar o catálogo individualmente. O painel inclui um banner visual da loja e o botão **Puxar uma resenha**, que sorteia perguntas e desafios leves para movimentar o chat sem adicionar mais comandos de barra.
+
+## Carrinho de até quatro frutas
+
+1. O cliente escolhe a primeira fruta no catálogo.
+2. O carrinho apresenta os botões **Pegar mais uma fruta** e **Ir para pagamento**.
+3. Ao escolher adicionar outra, o cliente escolhe a categoria e depois a fruta em um menu suspenso.
+4. O carrinho aceita até **quatro frutas diferentes** por pedido. O total é calculado com os preços atuais e o desconto de fidelidade.
+5. Ao clicar em **Ir para pagamento**, o bot confere o estoque de todas as frutas, reserva as unidades e cria um único ticket com o pedido completo. A equipe envia a cobrança Pix dentro do ticket.
+
+O carrinho é individual e temporário; uma sessão abandonada expira após 15 minutos. Combos promocionais continuam com seus preços próprios.
 
 ## Canais internos da STAFF
 
-Os canais de funcionamento e entregas são privados e têm permissões diferentes. O canal de funcionamento libera a STAFF oficial completa; o canal de entregas libera somente **Moderadores, Supervisores (SPV comum) e Recrutas**, além do dono do servidor e do próprio bot. Ao configurar ou reiniciar, o bot reaplica essas permissões.
+Os canais de funcionamento e entregas são privados e têm permissões diferentes. O canal de funcionamento libera a STAFF oficial; o canal de entregas libera **Moderador Sênior, Coordenadores e Supervisores** autorizados, além do dono do servidor e do próprio bot. **Moderadores (Punidores)** não recebem acesso aos tickets de compra/troca nem ao canal de entregas. Ao configurar ou reiniciar, o bot reaplica essas permissões.
 
 - Execute `/configurar-funcionamento` escolhendo `🎅・funcionamento`. Registra somente **novo pedido**, **amizade confirmada**, **Pix conferido** e **pedido cancelado**.
 - Execute `/configurar-entregas` escolhendo `🛷・entregas`. Registra somente pedidos cuja troca foi confirmada como concluída, mostrando pedido, cliente, fruta e funcionário responsável.
@@ -61,7 +71,7 @@ O histórico é uma trilha técnica de auditoria, não uma certificação juríd
 
 ## Imagens da loja
 
-O bot aceita:
+O painel público já usa o banner visual incluído em `assets/dawn-store-banner.jpg`. Também é possível substituir o banner configurando:
 - `STORE_BANNER_URL`: URL HTTPS de um banner público da DAWN STORE.
 - O bot já traz miniaturas padrão para Control, Gas, Spirit, Shadow, Venom, Tiger, Dragon e Buddha.\n- `FRUIT_IMAGES_JSON`: permite substituir essas imagens ou adicionar URLs para outras frutas, por exemplo:
 
@@ -86,33 +96,51 @@ O bot gera QR Code Pix e código copia e cola com os dados configurados no `.env
 
 O canal público **🎄・dúvidas** funciona como entrada da central: o cliente consulta o painel e abre um ticket privado com formulário. Não é uma conversa pública de suporte. A categoria **💬 | SUPORTE** mantém os tickets separados dos pedidos de compra.
 
-### Trilhas e hierarquia atualizadas
+### Estrutura atual da STAFF
 
-A hierarquia publicada exibe os três cargos de supervisão principais e as funções da equipe, sem nomes individuais e sem exibir o cargo pessoal de proprietário. Os bots DAWN STORE e Loritta não aparecem como cargos humanos.
+A hierarquia publicada mostra cargos e quantidade de membros, sem nomes individuais, sem o cargo pessoal do proprietário e sem incluir os bots DAWN STORE e Loritta.
 
-A trilha de moderação, abaixo de **Supervisores (Ticket On)** e acima de **Moderadores (Ticket On)**, passa a ter cinco níveis:
+**Direção e coordenação**
+- **🥇 Supervisor (Dawn):** Diretor; principal autoridade e decisão final.
+- **🥈 Supervisor (Head):** Subdiretor e braço direito do Diretor.
+- **🎁 Coordenador Geral:** coordena toda a STAFF e integra as áreas.
+- **⚖️ Coordenador de Supervisores:** organiza e acompanha os supervisores.
+- **🥉 Supervisor (Admin):** administra loja, bot, inventário, preços e configurações.
+- **🏅 Supervisores (Ticket On):** visualizam os tickets de compra/troca e devem priorizar os que ainda não receberam primeira resposta. A abertura de pedido notifica supervisores e coordenadores.
+- **🎯 Suporte Geral:** lidera o atendimento de dúvidas escaladas e casos complexos.
 
-1. **🏆 Chefe de Moderação** — lidera a área, define prioridades e revisa decisões graves.
-2. **🛡️ Supervisor de Moderação** — acompanha a equipe e revisa ocorrências.
-3. **⚖️ Coordenador de Moderação** — organiza escalas, tarefas e pendências.
-4. **🔎 Inspetor de Moderação** — confere evidências, reincidências e consistência das decisões.
-5. **⭐ Moderador Sênior** — atua nos casos cotidianos e orienta os moderadores novos.
+**Moderação e atendimento**
+- **🔨 Moderadores (Punidores):** função exclusiva de disciplina. Recebem timeout, expulsão e gerenciamento de mensagens; não veem tickets de compra/troca. Não recebem Administrador, Gerenciar Cargos ou banimento automaticamente.
+- **⭐ Moderador Sênior:** tem acesso aos tickets de compra/troca e ajuda a atender clientes.
+- **🏆 Chefe de Moderação:** acompanha a dedicação e o desempenho dos Moderadores Sêniores e orienta a equipe de punição.
+- **🧭 Supervisor dos Recrutas:** acompanha Recruta (Vigilante) e Recruta (Mod), treina e orienta a escolha de trilha.
+- **🎫 Suporte de Dúvidas:** faz o primeiro atendimento nos tickets privados de dúvidas.
+- **🔎 Inspetor de Membros Dedicados:** é acumulável com Suporte de Dúvidas. O membro mantém os dois cargos e ganha acesso de leitura ao canal **análise-formulários**.
+- **🔰 Recruta (Vigilante):** observa e encaminha denúncias aos Moderadores (Punidores); não aplica punições nem atende dúvidas de clientes.
+- **🔰 Recruta (Mod):** após a etapa de uma semana, escolhe entre a trilha de Moderadores (Punidores) ou Suporte de Dúvidas.
+- **💻 Dev Geral:** função técnica de confiança para quem mantém bots, código e integrações. Não é uma promoção comum.
 
-**Moderadores (Ticket On)** continuam focados nos tickets de pedidos e trocas; não são a mesma equipe dos novos cargos de moderação do servidor. **Recruta (Vigilante)** observa, aprende e encaminha ocorrências, sem decidir punições sozinho.
+**Prazos de evolução de referência**
+- Recruta (Vigilante) → Recruta (Mod): **7 dias**.
+- Moderadores (Punidores) → Moderador Sênior: **30 dias**.
+- Moderador Sênior → Chefe de Moderação: **37 dias** (um mês e uma semana).
+- Suporte de Dúvidas → Inspetor de Membros Dedicados: por avaliação; acumula com Suporte de Dúvidas.
 
-**Suporte** continua sendo uma trilha independente: **Suporte de Dúvidas → Suporte Geral**. A equipe de suporte não é promovida automaticamente para Moderador. A liderança escolhe a função com `/staff-trilha`; a mudança para Suporte Geral exige solicitação voluntária por `/suporte-pedir-geral` e decisão da liderança. A equipe de Suporte de Dúvidas não vê tickets já escalados para Suporte Geral; a equipe geral e a liderança têm acesso.
+Os prazos são critérios mínimos de avaliação, não promoções automáticas. A liderança deve considerar atividade, conduta, qualidade e necessidade da equipe.
 
-**Dev Geral** é uma função técnica independente e não recebe autoridade administrativa automaticamente.
+**Acesso aos canais**
+- Tickets de compra/troca: Moderador Sênior, Coordenadores e Supervisores autorizados.
+- Análise de formulários: Supervisores, Coordenadores, Supervisor dos Recrutas e Inspetor de Membros Dedicados podem visualizar. A liderança principal mantém permissão completa; os cargos de revisão recebem acesso de leitura.
+- Tickets de dúvidas: Suporte de Dúvidas e Inspetor de Membros Dedicados veem a fila inicial; Suporte Geral e liderança recebem casos escalados.
 
-### Criar cargos e publicar o manual
+### Configurar cargos, permissões e manual
 
 1. Atualize e reinicie o bot.
-2. Confira se o bot tem **Gerenciar Cargos** e se o cargo do bot está acima de **Supervisores (Ticket On)**.
-3. Execute `/staff-cargos-configurar`. O bot cria os cinco cargos, posiciona-os abaixo de Supervisores (Ticket On) e acima de Moderadores (Ticket On), e não concede permissões de administrador, banimento ou silenciamento automaticamente.
-4. Crie o canal privado para a equipe e execute `/manual-staff canal:#NOME-DO-CANAL`. O bot aplica as permissões privadas aos cargos oficiais e publica o manual em páginas, com responsabilidades e comandos.
-5. Para atribuir um desses cargos, use `/staff-trilha`. Chefe e Supervisor de Moderação só podem administrar membros abaixo do próprio nível; a trilha de suporte continua reservada à liderança principal.
-
-Os cinco cargos novos são uma estrutura de hierarquia. O bot ainda não tem comandos próprios de banimento ou silenciamento; as permissões nativas do Discord devem ser liberadas manualmente, no nível adequado, depois da criação.
+2. Confira se ele tem **Gerenciar Cargos** e **Gerenciar Canais**; o cargo do bot deve ficar acima dos cargos que serão alterados.
+3. Execute `/staff-permissoes-configurar` uma vez. O bot configura os poderes de **Moderadores (Punidores)**, atualiza permissões dos tickets abertos e da categoria de pedidos, protege o canal de entregas e libera leitura de análise-formulários para supervisores e Inspetor.
+4. Para criar algum dos cargos da hierarquia que ainda esteja faltando, use `/staff-cargos-configurar`. O bot preserva a ordem que você organizou manualmente e não concede poderes administrativos automaticamente.
+5. Crie o canal privado do manual e execute `/manual-staff canal:#NOME-DO-CANAL`. O bot aplica as permissões da equipe e publica responsabilidades e comandos.
+6. A liderança usa `/staff-trilha` para mover membros entre as funções. Inspetor de Membros Dedicados é a exceção acumulável: a pessoa continua com Suporte de Dúvidas.
 
 ### Ativação no Discord
 
@@ -125,7 +153,8 @@ Os cinco cargos novos são uma estrutura de hierarquia. O bot ainda não tem com
 
 | Comando | Função |
 |---|---|
-| `/staff-cargos-configurar` | Cria e organiza os cinco cargos de moderação sem conceder permissões elevadas automaticamente |
+| `/staff-cargos-configurar` | Confere e cria cargos da hierarquia que estiverem faltando, preservando sua ordem atual |
+| `/staff-permissoes-configurar` | Atualiza permissões de punidores, tickets, entregas e análise de formulários |
 | `/manual-staff` | Publica o manual completo em um canal privado da equipe |
 | `/staff-trilha` | Define uma função de moderação ou suporte, respeitando os níveis de autoridade |
 | `/configurar-duvidas` | Define e protege o canal público |
