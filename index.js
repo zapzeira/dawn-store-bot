@@ -6431,6 +6431,9 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (command === 'auditoria') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({ content: '⛔ A auditoria interna é restrita à direção da loja.', flags: MessageFlags.Ephemeral });
+      }
       const amount = interaction.options.getInteger('quantidade') || 10;
       const entries = recentAuditEntries(data, amount);
       const lines = entries.map(entry => {
@@ -6471,6 +6474,9 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (command === 'registro-geral') {
+      if (!member || !isOrderManager(member)) {
+        return await interaction.reply({ content: '⛔ O painel geral da loja é restrito à direção.', flags: MessageFlags.Ephemeral });
+      }
       const snapshot = summarizeStore(data);
       const staffMembers = [...guild.members.cache.values()].filter(isRecognizedStaff).map(m => ({ id: m.id, name: m.user.tag, role: staffRoleLabel(m) }));
       const allMetrics = summarizeStaffPerformance(data, staffMembers, 0);
