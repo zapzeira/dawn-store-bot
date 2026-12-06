@@ -2538,18 +2538,35 @@ async function handleStoreCartSelect(interaction) {
 }
 
 async function handleResenhaButton(interaction) {
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+  const configuredChannel = data.settings?.communityChannelId
+    ? await interaction.guild.channels.fetch(data.settings.communityChannelId).catch(() => null)
+    : null;
+  const destination = configuredChannel?.isTextBased()
+    ? configuredChannel
+    : interaction.channel;
+  if (!destination?.isTextBased() || typeof destination.send !== 'function') {
+    return await interaction.editReply('❌ Não encontrei um canal público para publicar a resenha. Configure com /configurar-comunidade.');
+  }
+
   const prompt = RESENHA_PROMPTS[Math.floor(Math.random() * RESENHA_PROMPTS.length)];
-  return await interaction.reply({
-    embeds: [embed('🎉 DAWN STORE | HORA DA RESENHA', prompt + '\\n\\nResponda no chat da comunidade e marque a galera para participar.')],
-    components: [new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId('resenha:random')
-        .setLabel('Outra resenha')
-        .setEmoji('🎲')
-        .setStyle(ButtonStyle.Secondary)
-    )],
-    flags: MessageFlags.Ephemeral
-  });
+  try {
+    await destination.send({
+      embeds: [embed('🎉 DAWN STORE | HORA DA RESENHA', prompt + '\\n\\nResponda aqui no chat e marque a galera para participar.')],
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('resenha:random')
+          .setLabel('Outra resenha')
+          .setEmoji('🎲')
+          .setStyle(ButtonStyle.Secondary)
+      )],
+      allowedMentions: { parse: [] }
+    });
+    return await interaction.editReply('✅ Resenha publicada em ' + destination + '.');
+  } catch (error) {
+    console.error('Falha ao publicar a resenha da comunidade:', error);
+    return await interaction.editReply('❌ Não consegui publicar a resenha. Confira as permissões de Ver Canal e Enviar Mensagens.');
+  }
 }
 
 async function openOrder(interaction, info) {
