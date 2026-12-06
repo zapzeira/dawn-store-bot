@@ -15,7 +15,7 @@ test('defines the five current staff roles and the two progression milestones', 
     'modChief', 'supervisorRecruits', 'dedicatedInspector', 'modSenior', 'recruitMod'
   ]);
   assert.equal(PROMOTION_PATH.find(step => step.from === '🔰 Recruta (Vigilante)').minimumDays, 7);
-  assert.equal(PROMOTION_PATH.find(step => step.from === '🔨 Moderadores (Ticket On)').minimumDays, 30);
+  assert.equal(PROMOTION_PATH.find(step => step.from === '🔨 Moderadores (Punidores)').minimumDays, 30);
   assert.equal(PROMOTION_PATH.find(step => step.from === '⭐ Moderador Sênior').minimumDays, 37);
 });
 
@@ -33,7 +33,7 @@ test('public hierarchy follows the updated role names and omits bots and owner r
     'Supervisor dos Recrutas',
     'Inspetor de Membros Dedicados',
     'Moderador Sênior',
-    'Moderadores (Ticket On)',
+    'Moderadores (Punidores)',
     'Suporte de Dúvidas',
     'Recruta (Mod)',
     'Recruta (Vigilante)',
@@ -45,7 +45,7 @@ test('public hierarchy follows the updated role names and omits bots and owner r
 test('manual explains the separate recruit branches and dual support-inspector role', () => {
   const sections = buildStaffManualSections([]);
   const rendered = sections.map(section => section.title + '\n' + section.description).join('\n');
-  assert.match(rendered, /pode escolher entre a trilha de Moderadores ou Suporte de Dúvidas/);
+  assert.match(rendered, /pode escolher entre seguir na trilha de moderação \(Moderadores\/Punidores\) ou na trilha de atendimento \(Suporte de Dúvidas\)/);
   assert.match(rendered, /manter os dois cargos ao mesmo tempo/);
   assert.match(rendered, /37 dias/);
   assert.match(rendered, /7 dias/);
