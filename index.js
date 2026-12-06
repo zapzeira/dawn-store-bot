@@ -294,6 +294,39 @@ const client = new Client({
   ],
   partials: [Partials.Message, Partials.Channel]
 });
+
+// =========================================================
+// BOAS-VINDAS | 🎄・boas-vindas
+// =========================================================
+const WELCOME_CHANNEL_ID = '1578949531591246004';
+
+client.on(Events.GuildMemberAdd, async member => {
+  try {
+    const channel = await member.guild.channels.fetch(WELCOME_CHANNEL_ID).catch(() => null);
+    if (!channel || !channel.isTextBased() || !channel.send) {
+      console.warn('⚠️ Canal de boas-vindas não encontrado ou não é um canal de texto.');
+      return;
+    }
+
+    const welcome = new EmbedBuilder()
+      .setColor(GOLD)
+      .setTitle('🎄 Bem-vindo(a) à DAWN STORE!')
+      .setDescription(
+        `Fala, ${member}! Que bom ter você com a gente! ❤️\\n\\n` +
+        '🎁 **Explore a loja** e confira os produtos disponíveis.\\n' +
+        '💬 **Participe da comunidade**, faça amizades e aproveite a resenha.\\n' +
+        '🎫 **Precisa de ajuda?** Abra um ticket para falar com nossa equipe.\\n\\n' +
+        '**Leia as regras e fique à vontade. Sua presença faz parte da nossa história!**'
+      )
+      .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
+      .setFooter({ text: 'DAWN STORE • Sua jornada começa aqui' })
+      .setTimestamp();
+
+    await channel.send({ embeds: [welcome] });
+  } catch (error) {
+    console.error('Falha ao enviar boas-vindas:', error);
+  }
+});
 // =========================================================
 // CATÁLOGO
 // =========================================================
