@@ -98,49 +98,49 @@ O canal público **🎄・dúvidas** funciona como entrada da central: o cliente
 
 ### Estrutura atual da STAFF
 
-A hierarquia publicada mostra cargos e quantidade de membros, sem nomes individuais, sem o cargo pessoal do proprietário e sem incluir os bots DAWN STORE e Loritta.
+A hierarquia publicada mostra cargos e quantidades, sem nomes individuais, sem o cargo pessoal de proprietário e sem incluir DAWN STORE ou Loritta como cargos humanos.
 
 **Direção e coordenação**
 - **🥇 Supervisor (Dawn):** Diretor; principal autoridade e decisão final.
 - **🥈 Supervisor (Head):** Subdiretor e braço direito do Diretor.
 - **🎁 Coordenador Geral:** coordena toda a STAFF e integra as áreas.
-- **⚖️ Coordenador de Supervisores:** organiza e acompanha os supervisores.
+- **🎯 Suporte Geral:** coordena o atendimento de dúvidas escaladas e casos complexos.
+- **⚖️ Coordenador de Supervisores:** acompanha e organiza os supervisores.
 - **🥉 Supervisor (Admin):** administra loja, bot, inventário, preços e configurações.
-- **🏅 Supervisores (Ticket On):** visualizam os tickets de compra/troca e devem priorizar os que ainda não receberam primeira resposta. A abertura de pedido notifica supervisores e coordenadores.
-- **🎯 Suporte Geral:** lidera o atendimento de dúvidas escaladas e casos complexos.
+- **🏅 Supervisores (Ticket On):** veem os tickets de compra/troca e priorizam os que ainda não receberam primeira resposta.
 
 **Moderação e atendimento**
-- **🔨 Moderadores (Punidores):** função exclusiva de disciplina. Recebem timeout, expulsão e gerenciamento de mensagens; não veem tickets de compra/troca. Não recebem Administrador, Gerenciar Cargos ou banimento automaticamente.
-- **⭐ Moderador Sênior:** tem acesso aos tickets de compra/troca e ajuda a atender clientes.
-- **🏆 Chefe de Moderação:** acompanha a dedicação e o desempenho dos Moderadores Sêniores e orienta a equipe de punição.
-- **🧭 Supervisor dos Recrutas:** acompanha Recruta (Vigilante) e Recruta (Mod), treina e orienta a escolha de trilha.
+- **🔨 Moderadores (Punidores):** aplicam timeout, expulsões e gerenciam mensagens. Não veem tickets de compra/troca e não recebem Administrador, Gerenciar Cargos ou banimento.
+- **⭐ Moderador Sênior:** atende tickets de compra/troca e orienta moderadores.
+- **🏆 Chefe de Moderação:** acompanha a dedicação dos Moderadores Sêniores e orienta a equipe de punição.
+- **🧭 Supervisor dos Recrutas:** acompanha Recrutas (Vigilante) e Recrutas (Mod), conduz o treinamento e avalia a prontidão.
 - **🎫 Suporte de Dúvidas:** faz o primeiro atendimento nos tickets privados de dúvidas.
-- **🔎 Inspetor de Membros Dedicados:** é acumulável com Suporte de Dúvidas. O membro mantém os dois cargos e ganha acesso de leitura ao canal **análise-formulários**.
+- **🔎 Inspetor de Membros Dedicados:** reconhecimento acumulável com Suporte de Dúvidas. Mantém os dois cargos e pode visualizar o canal análise-formulários.
 - **🔰 Recruta (Vigilante):** observa e encaminha denúncias aos Moderadores (Punidores); não aplica punições nem atende dúvidas de clientes.
-- **🔰 Recruta (Mod):** após a etapa de uma semana, escolhe entre a trilha de Moderadores (Punidores) ou Suporte de Dúvidas.
-- **💻 Dev Geral:** função técnica de confiança para quem mantém bots, código e integrações. Não é uma promoção comum.
+- **🔰 Recruta (Mod):** após uma semana na etapa inicial, escolhe entre Moderadores (Punidores) e Suporte de Dúvidas usando os botões no fim do Manual Oficial da Staff.
+- **💻 Dev Geral:** função técnica de confiança para quem mantém bots, código e integrações; não é uma promoção comum.
 
-**Prazos de evolução de referência**
+**Prazos mínimos de referência**
 - Recruta (Vigilante) → Recruta (Mod): **7 dias**.
 - Moderadores (Punidores) → Moderador Sênior: **30 dias**.
-- Moderador Sênior → Chefe de Moderação: **37 dias** (um mês e uma semana).
-- Suporte de Dúvidas → Inspetor de Membros Dedicados: por avaliação; acumula com Suporte de Dúvidas.
+- Moderador Sênior → Chefe de Moderação: **37 dias**.
+- Suporte de Dúvidas → Inspetor de Membros Dedicados: por avaliação, mantendo os dois cargos.
 
-Os prazos são critérios mínimos de avaliação, não promoções automáticas. A liderança deve considerar atividade, conduta, qualidade e necessidade da equipe.
+Os prazos são critérios de avaliação, não promoções automáticas. A liderança considera atividade, conduta, qualidade e necessidade da equipe.
 
 **Acesso aos canais**
 - Tickets de compra/troca: Moderador Sênior, Coordenadores e Supervisores autorizados.
-- Análise de formulários: Supervisores, Coordenadores, Supervisor dos Recrutas e Inspetor de Membros Dedicados podem visualizar. A liderança principal mantém permissão completa; os cargos de revisão recebem acesso de leitura.
-- Tickets de dúvidas: Suporte de Dúvidas e Inspetor de Membros Dedicados veem a fila inicial; Suporte Geral e liderança recebem casos escalados.
+- Análise de formulários: Supervisores, Coordenadores, Supervisor dos Recrutas e Inspetor de Membros Dedicados podem visualizar; os cargos de revisão recebem leitura e a direção mantém acesso completo.
+- Tickets de dúvidas: Suporte de Dúvidas e Inspetor veem a fila inicial; Suporte Geral e direção recebem os casos escalados.
 
 ### Configurar cargos, permissões e manual
 
 1. Atualize e reinicie o bot.
-2. Confira se ele tem **Gerenciar Cargos** e **Gerenciar Canais**; o cargo do bot deve ficar acima dos cargos que serão alterados.
-3. Execute `/staff-permissoes-configurar` uma vez. O bot configura os poderes de **Moderadores (Punidores)**, atualiza permissões dos tickets abertos e da categoria de pedidos, protege o canal de entregas e libera leitura de análise-formulários para supervisores e Inspetor.
-4. Para criar algum dos cargos da hierarquia que ainda esteja faltando, use `/staff-cargos-configurar`. O bot preserva a ordem que você organizou manualmente e não concede poderes administrativos automaticamente.
-5. Crie o canal privado do manual e execute `/manual-staff canal:#NOME-DO-CANAL`. O bot aplica as permissões da equipe e publica responsabilidades e comandos.
-6. A liderança usa `/staff-trilha` para mover membros entre as funções. Inspetor de Membros Dedicados é a exceção acumulável: a pessoa continua com Suporte de Dúvidas.
+2. Confirme que ele tem **Gerenciar Cargos** e **Gerenciar Canais**, com seu cargo acima dos cargos que serão alterados.
+3. Execute `/staff-permissoes-configurar` uma vez. O bot configura as permissões dos Punidores, atualiza tickets abertos e a categoria de pedidos, protege entregas e libera leitura de análise-formulários.
+4. Use `/staff-cargos-configurar` somente se algum cargo da hierarquia estiver faltando. O bot preserva a ordem que você organizou manualmente.
+5. Crie o canal privado do manual e execute `/manual-staff canal:#NOME-DO-CANAL`. O bot protege o canal, publica o manual e os botões de escolha do Recruta (Mod).
+6. Use `/staff-trilha` para atribuir cargos da equipe. O Inspetor é acumulável: a pessoa mantém Suporte de Dúvidas.
 
 ### Ativação no Discord
 
