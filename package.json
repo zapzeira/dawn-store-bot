@@ -10,7 +10,7 @@
   "scripts": {
     "start": "node index.js",
     "check": "node --check index.js && node --check db.js && node --check dawn-analytics.js && node --check ticket-evidence.js && node --check support-center.js && node --check support-center.test.js && node --check dawn-analytics.test.js && node --check staff-structure.js && node --check staff-structure.test.js",
-    "test": "node --test"
+    "test": "node --test support-center.test.js dawn-analytics.test.js staff-structure.test.js"
   },
   "dependencies": {
     "discord.js": "^14.28.1",
