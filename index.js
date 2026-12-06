@@ -2171,7 +2171,7 @@ async function ensureModerationRoles(guild) {
   if (!recruitRole || !recruitModRole || !recruitModRole.editable) {
     throw new Error('Não consegui posicionar Recruta (Mod) acima de Recruta (Vigilante).');
   }
-  await recruitModRole.setPosition(recruitRole.position, {
+  await recruitModRole.setPosition(recruitRole.position + 1, {
     reason: 'DAWN STORE: etapa de formação Recruta (Mod)'
   });
 
@@ -3691,7 +3691,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName('staff-trilha')
-    .setDescription('Escolhe a trilha independente de moderação ou suporte')
+    .setDescription('Atualiza a trilha de acordo com a etapa e a escolha entre Suporte e Moderação')
     .addUserOption(o => o.setName('membro').setDescription('Membro da equipe').setRequired(true))
     .addStringOption(o => o.setName('trilha').setDescription('Função que será atribuída').addChoices(
       { name: 'Recruta (Vigilante)', value: 'recruit' },
