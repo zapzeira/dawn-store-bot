@@ -41,6 +41,9 @@ const {
   requestSupportGeneral, listSupportGeneralRequests, decideSupportGeneralRequest,
   listOpenSupportTickets, summarizeSupportTickets
 } = require('./support-center');
+const {
+  MODERATION_ROLE_DEFINITIONS, HIERARCHY_GROUPS, buildStaffManualSections
+} = require('./staff-structure');
 
 // =========================================================
 // DAWN STORE | PEDIDOS E TROCAS DENTRO DO JOGO
@@ -312,19 +315,31 @@ const ROLE_ALIASES = {
   head: ['supervisor head'],
   admin: ['supervisor admin'],
   supervisors: ['supervisores ticket on', 'supervisor ticket on'],
+  modChief: ['chefe de moderacao'],
+  modSupervisor: ['supervisor de moderacao'],
+  modCoordinator: ['coordenador de moderacao'],
+  modInspector: ['inspetor de moderacao'],
+  modSenior: ['moderador senior'],
   moderators: ['moderadores ticket on', 'moderador ticket on'],
   support: ['suporte de duvidas', 'suporte dúvidas', 'suporte duvidas'],
   supportGeneral: ['suporte geral'],
-  recruit: ['recruta'],
+  recruit: ['recruta vigilante', 'recruta'],
   team: ['equipe staff'],
   developer: ['dev geral']
 };
 
+// Ordem operacional: os cinco novos níveis ficam abaixo de Supervisores (Ticket On)
+// e acima de Moderadores (Ticket On). Suporte continua sendo uma trilha separada.
 const STAFF_ORDER = [
   'dawn',
   'head',
   'admin',
   'supervisors',
+  'modChief',
+  'modSupervisor',
+  'modCoordinator',
+  'modInspector',
+  'modSenior',
   'moderators',
   'recruit',
   'team'
@@ -1491,11 +1506,33 @@ async function handleSupportButton(interaction) {
 }
 
 async function changeStaffTrack(actor, target, track) {
-  if (!isOrderManager(actor)) return { ok: false, message: '⛔ Somente supervisores autorizados podem definir a trilha da equipe.' };
-  if (target.id === target.guild.ownerId || target.id === actor.id || rankOf(target) <= rankOf(actor)) return { ok: false, message: '⛔ Você só pode alterar a trilha de membros abaixo do seu nível.' };
-  const destinations = { recruit: 'recruit', moderator: 'moderators', support_doubts: 'support', support_general: 'supportGeneral' };
+  const supportTrack = ['support_doubts', 'support_general'].includes(track);
+  if (!isStaffManager(actor) || (supportTrack && !isOrderManager(actor))) {
+    return { ok: false, message: '⛔ Esta trilha só pode ser definida pela liderança autorizada.' };
+  }
+  if (target.id === target.guild.ownerId || target.id === actor.id || rankOf(target) <= rankOf(actor)) {
+    return { ok: false, message: '⛔ Você só pode alterar a trilha de membros abaixo do seu próprio nível.' };
+  }
+  const destinations = {
+    recruit: 'recruit',
+    moderator: 'moderators',
+    mod_chief: 'modChief',
+    mod_supervisor: 'modSupervisor',
+    mod_coordinator: 'modCoordinator',
+    mod_inspector: 'modInspector',
+    mod_senior: 'modSenior',
+    support_doubts: 'support',
+    support_general: 'supportGeneral'
+  };
   const destinationKey = destinations[track] || null;
   const destinationRole = destinationKey ? findRole(target.guild, destinationKey) : null;
+  const targetHasSupportRole = ['support', 'supportGeneral'].some(key => {
+    const role = findRole(target.guild, key);
+    return role && target.roles.cache.has(role.id);
+  });
+  if (targetHasSupportRole && !isOrderManager(actor)) {
+    return { ok: false, message: '⛔ Somente a liderança principal pode alterar a trilha independente de suporte.' };
+  }
   if (track === 'support_general') {
     const supportRole = findRole(target.guild, 'support');
     const pendingRequest = listSupportGeneralRequests(data).find(item => item.userId === target.id);
@@ -1503,7 +1540,11 @@ async function changeStaffTrack(actor, target, track) {
       return { ok: false, message: 'ℹ️ Para entrar no Suporte Geral, a pessoa precisa estar no Suporte de Dúvidas e ter enviado /suporte-pedir-geral voluntariamente.' };
     }
   }
-  if (destinationKey && !destinationRole) return { ok: false, message: '❌ Não encontrei o cargo de destino. Confira o nome exato dos cargos.' };
+  if (destinationKey && !destinationRole) return { ok: false, message: '❌ Não encontrei o cargo de destino. Execute /staff-cargos-configurar e confira os nomes dos cargos.' };
+  const destinationRank = destinationKey ? STAFF_ORDER.indexOf(destinationKey) : -1;
+  if (destinationRank >= 0 && destinationRank <= rankOf(actor)) {
+    return { ok: false, message: '⛔ Você não pode atribuir um cargo igual ou superior ao seu nível.' };
+  }
   const keys = [...new Set([...STAFF_ORDER, 'support', 'supportGeneral'])];
   const allRoles = keys.map(key => findRole(target.guild, key)).filter(Boolean);
   if (allRoles.some(role => target.roles.cache.has(role.id) && !role.editable) || (destinationRole && !destinationRole.editable)) {
@@ -1829,7 +1870,12 @@ function ticketOverwrites(guild, userId, staffRoles) {
 // =========================================================
 
 function isStaffManager(member) {
-  return isOrderManager(member);
+  if (isOrderManager(member)) return true;
+  if (!member || member.user?.bot) return false;
+  return ['modChief', 'modSupervisor'].some(key => {
+    const role = findRole(member.guild, key);
+    return role && member.roles.cache.has(role.id);
+  });
 }
 
 function canChangeStaff(actor, target) {
@@ -1988,50 +2034,91 @@ async function changeStaff(actor, target, action) {
 }
 
 async function publishHierarchy(guild, channel) {
-
-  const groups = [
-    ['owner', '👑 | Dawnnight-owner'],
-    ['dawn', '🥇 | Supervisor (Dawn)'],
-    ['head', '🥈 | Supervisor (Head)'],
-    ['admin', '🥉 | Supervisor (Admin)'],
-    ['supervisors', '🎖️ | Supervisores (Ticket On)'],
-    ['moderators', '🔨 | Moderadores (Ticket On)'],
-    ['recruit', '🔰 | Recruta'],
-    ['team', '🛡️ | Equipe Staff'],
-    ['supportGeneral', '🎧 | Suporte Geral (coordenação)'],
-    ['support', '🎫 | Suporte de Dúvidas'],
-    ['developer', '💻 | Dev Geral']
-  ];
-
   const result = embed(
     '🌅 DAWN STORE | HIERARQUIA OFICIAL',
-    'Cargos e membros atualmente associados a cada função.'
+    'Estrutura de cargos e quantidade de membros por função. A publicação não mostra nomes individuais nem o cargo pessoal de proprietário.'
   );
 
-  for (const [key, label] of groups) {
-    const role = findRole(guild, key);
-
+  for (const group of HIERARCHY_GROUPS) {
+    const role = findRole(guild, group.key);
     if (!role) {
-      result.addFields({
-        name: label,
-        value: '⚠️ Cargo não encontrado.'
-      });
+      result.addFields({ name: group.label, value: '⚠️ Cargo ainda não criado.' });
       continue;
     }
-
-    const names = [...role.members.values()]
-      .slice(0, 20)
-      .map(m => `• <@${m.id}>`);
-
+    const humanCount = [...role.members.values()].filter(member => !member.user?.bot).length;
     result.addFields({
-      name: label,
-      value: names.length
-        ? names.join('\n')
-        : '• Nenhum membro neste cargo.'
+      name: group.label,
+      value: '👥 **' + humanCount + '** membro(s).'
     });
   }
 
-  await channel.send({ embeds: [result] });
+  await channel.send({ embeds: [result], allowedMentions: { parse: [] } });
+}
+
+async function ensureModerationRoles(guild) {
+  await guild.roles.fetch().catch(() => {});
+  const botMember = await guild.members.fetchMe();
+  if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    throw new Error('O bot precisa da permissão Gerenciar Cargos.');
+  }
+  const anchor = findRole(guild, 'supervisors');
+  if (!anchor) {
+    throw new Error('Não encontrei o cargo Supervisores (Ticket On). Confira o nome do cargo antes de executar novamente.');
+  }
+  if (botMember.roles.highest.position <= anchor.position) {
+    throw new Error('Mova o cargo do bot para cima de Supervisores (Ticket On) e execute novamente. Assim ele conseguirá criar e posicionar os cinco cargos com segurança.');
+  }
+
+  const created = [];
+  for (const definition of MODERATION_ROLE_DEFINITIONS) {
+    let role = findRole(guild, definition.key);
+    if (!role) {
+      role = await guild.roles.create({
+        name: definition.name,
+        color: definition.color,
+        hoist: true,
+        mentionable: false,
+        permissions: [],
+        reason: 'DAWN STORE: criação da nova hierarquia de moderação'
+      });
+      created.push(role.name);
+    }
+  }
+
+  // Insere os níveis um a um logo abaixo de Supervisores (Ticket On).
+  // Começa pelo cargo mais baixo para manter a ordem final correta.
+  for (const definition of [...MODERATION_ROLE_DEFINITIONS].reverse()) {
+    await guild.roles.fetch().catch(() => {});
+    const currentAnchor = findRole(guild, 'supervisors');
+    const role = findRole(guild, definition.key);
+    if (!currentAnchor || !role || !role.editable) {
+      throw new Error('Não consegui posicionar ' + definition.name + '. Confira a hierarquia do cargo do bot e a permissão Gerenciar Cargos.');
+    }
+    await role.setPosition(currentAnchor.position - 1, {
+      reason: 'DAWN STORE: organização da trilha de moderação'
+    });
+  }
+
+  await guild.roles.fetch().catch(() => {});
+  return {
+    created,
+    roles: MODERATION_ROLE_DEFINITIONS.map(definition => findRole(guild, definition.key)).filter(Boolean)
+  };
+}
+
+async function publishStaffManual(channel) {
+  if (!channel || channel.type !== ChannelType.GuildText) {
+    throw new Error('Escolha um canal de texto do servidor.');
+  }
+  const definitions = commands.map(command => command.toJSON());
+  const sections = buildStaffManualSections(definitions);
+  for (const section of sections) {
+    await channel.send({
+      embeds: [embed(section.title, section.description, 0x5865F2)],
+      allowedMentions: { parse: [] }
+    });
+  }
+  return sections.length;
 }
 
 // =========================================================
@@ -3533,11 +3620,25 @@ const commands = [
     .addUserOption(o => o.setName('membro').setDescription('Membro da equipe').setRequired(true))
     .addStringOption(o => o.setName('trilha').setDescription('Função que será atribuída').addChoices(
       { name: 'Recruta (moderação)', value: 'recruit' },
-      { name: 'Moderador (moderação)', value: 'moderator' },
+      { name: 'Moderador (ticket on)', value: 'moderator' },
+      { name: 'Chefe de Moderação', value: 'mod_chief' },
+      { name: 'Supervisor de Moderação', value: 'mod_supervisor' },
+      { name: 'Coordenador de Moderação', value: 'mod_coordinator' },
+      { name: 'Inspetor de Moderação', value: 'mod_inspector' },
+      { name: 'Moderador Sênior', value: 'mod_senior' },
       { name: 'Suporte de Dúvidas', value: 'support_doubts' },
       { name: 'Suporte Geral', value: 'support_general' },
       { name: 'Remover cargos da trilha', value: 'remove' }
     ).setRequired(true)),
+
+  new SlashCommandBuilder()
+    .setName('staff-cargos-configurar')
+    .setDescription('Cria e organiza os cinco novos cargos da trilha de moderação'),
+
+  new SlashCommandBuilder()
+    .setName('manual-staff')
+    .setDescription('Publica o manual completo da equipe, com cargos e comandos')
+    .addChannelOption(o => o.setName('canal').setDescription('Canal privado do manual; usa o canal atual se vazio').addChannelTypes(ChannelType.GuildText).setRequired(false)),
 
   new SlashCommandBuilder()
     .setName('suporte-assumir')
@@ -4805,6 +4906,37 @@ client.on(Events.InteractionCreate, async interaction => {
       return await interaction.reply({ content: result.message, flags: MessageFlags.Ephemeral, allowedMentions: { users: [target.id] } });
     }
 
+    if (command === 'staff-cargos-configurar') {
+      if (!member || !isAdminOrAbove(member)) {
+        return await interaction.reply({ content: '⛔ A criação e a reorganização dos cinco cargos novos são restritas ao Supervisor Admin e cargos acima.', flags: MessageFlags.Ephemeral });
+      }
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      try {
+        const result = await ensureModerationRoles(guild);
+        const names = result.roles.map(role => '• ' + role.name).join('\n');
+        const createdLine = result.created.length
+          ? 'Criados agora: **' + result.created.length + '**.'
+          : 'Os cinco cargos já existiam; a ordem foi conferida e ajustada.';
+        recordAudit(guild, 'moderation_roles_configured', interaction.user.id, 'Hierarquia de cinco cargos de moderação criada/organizada.', { meta: { created: result.created.length } });
+        return await interaction.editReply('✅ **Trilha de moderação configurada.**\n' + createdLine + '\n\n' + names + '\n\nOs cargos foram criados sem permissões administrativas ou de punição automáticas. Configure somente os acessos necessários nas configurações de cargos do Discord.');
+      } catch (error) {
+        return await interaction.editReply('❌ Não consegui concluir a configuração: ' + String(error.message || error).slice(0, 350));
+      }
+    }
+
+    if (command === 'manual-staff') {
+      if (!member || !isStaffManager(member)) {
+        return await interaction.reply({ content: '⛔ Somente a liderança e a chefia de moderação podem publicar o manual.', flags: MessageFlags.Ephemeral });
+      }
+      const channel = interaction.options.getChannel('canal') || interaction.channel;
+      try {
+        const pages = await publishStaffManual(channel);
+        return await interaction.reply({ content: '✅ Manual publicado em ' + channel + ' (' + pages + ' páginas). Ele não contém nomes de membros nem o cargo pessoal de proprietário.', flags: MessageFlags.Ephemeral });
+      } catch (error) {
+        return await interaction.reply({ content: '❌ Não consegui publicar o manual: ' + String(error.message || error).slice(0, 300), flags: MessageFlags.Ephemeral });
+      }
+    }
+
     if (command === 'configurar-duvidas') {
       if (!member || !isOrderManager(member)) return await interaction.reply({ content: '⛔ Somente supervisores autorizados podem configurar o canal de dúvidas.', flags: MessageFlags.Ephemeral });
       const channel = interaction.options.getChannel('canal', true);
@@ -5347,7 +5479,7 @@ client.on(Events.InteractionCreate, async interaction => {
     // PUBLICAR HIERARQUIA
 
     if (command === 'hierarquia') {
-      if (!member || !isOrderManager(member)) {
+      if (!member || !isStaffManager(member)) {
         return await interaction.reply({
           content: '⛔ Somente supervisores autorizados podem publicar a hierarquia.',
           flags: MessageFlags.Ephemeral
@@ -5361,7 +5493,7 @@ client.on(Events.InteractionCreate, async interaction => {
       await publishHierarchy(guild, channel);
 
       return await interaction.reply({
-        content: `✅ Hierarquia publicada em ${channel}, incluindo os nomes dos membros.`,
+        content: `✅ Hierarquia publicada em ${channel}, sem nomes individuais.`,
         flags: MessageFlags.Ephemeral
       });
     }
@@ -5369,7 +5501,7 @@ client.on(Events.InteractionCreate, async interaction => {
     // PAINEL STAFF
 
     if (command === 'staff-painel') {
-      if (!member || !isOrderManager(member)) {
+      if (!member || !isStaffManager(member)) {
         return await interaction.reply({
           content: '⛔ Somente supervisores autorizados podem publicar o painel da equipe.',
           flags: MessageFlags.Ephemeral
