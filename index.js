@@ -2166,16 +2166,18 @@ async function ensureModerationRoles(guild) {
   }
   const supervisors = findRole(guild, 'supervisors');
   const recruit = findRole(guild, 'recruit');
-  if (!supervisors || !recruit) {
-    throw new Error('Não encontrei Supervisores (Ticket On) ou Recruta (Vigilante). Confira os nomes exatos.');
+  if (!supervisors) {
+    throw new Error('Não encontrei Supervisores (Ticket On). Confira o nome exato do cargo.');
+  }
+  if (!recruit) {
+    throw new Error('Não encontrei Recruta (Vigilante). Confira o nome exato do cargo.');
   }
   if (botMember.roles.highest.position <= supervisors.position ||
       botMember.roles.highest.position <= recruit.position) {
-    throw new Error('Mova o cargo do bot para cima de Supervisores (Ticket On) e Recruta (Vigilante).');
+    throw new Error('Mova o cargo do bot para cima de Supervisores (Ticket On) e Recruta (Vigilante) e execute novamente.');
   }
 
-  // Preserva a ordem que o dono organizou manualmente no Discord.
-  // Apenas cria um dos cinco cargos se realmente estiver faltando.
+  // Cria somente cargos que estejam faltando; não reordena cargos já organizados manualmente.
   const created = [];
   for (const definition of MODERATION_ROLE_DEFINITIONS) {
     let role = findRole(guild, definition.key);
@@ -2186,7 +2188,7 @@ async function ensureModerationRoles(guild) {
         hoist: true,
         mentionable: false,
         permissions: [],
-        reason: 'DAWN STORE: criar cargo de equipe que estava faltando'
+        reason: 'DAWN STORE: criação de cargo ausente da hierarquia'
       });
       created.push(role.name);
     }
