@@ -4798,7 +4798,7 @@ client.once(Events.ClientReady, async bot => {
     }
     for (const [channelId, purpose, roleKeys] of [
       [data.settings?.performanceChannelId, 'funcionamento da loja', Object.keys(ROLE_ALIASES)],
-      [data.settings?.deliveryChannelId, 'entregas concluídas', ['moderators', 'supervisors', 'recruit']]
+      [data.settings?.deliveryChannelId, 'entregas concluídas', SALES_TICKET_ROLE_KEYS]
     ]) {
       if (!channelId) continue;
       const channel = configuredGuild.channels.cache.get(channelId)
@@ -6397,14 +6397,14 @@ client.on(Events.InteractionCreate, async interaction => {
         return await interaction.reply({ content: '❌ O canal de entregas precisa ser diferente do canal de funcionamento.', flags: MessageFlags.Ephemeral });
       }
       try {
-        await configureStaffOnlyChannel(guild, channel, 'entregas concluídas', ['moderators', 'supervisors', 'recruit']);
+        await configureStaffOnlyChannel(guild, channel, 'entregas concluídas', SALES_TICKET_ROLE_KEYS);
       } catch (error) {
         return await interaction.reply({ content: `❌ Não consegui restringir o canal à equipe: ${error.message}`, flags: MessageFlags.Ephemeral });
       }
       data.settings.deliveryChannelId = channel.id;
       saveData();
       recordAudit(guild, 'delivery_channel_set', interaction.user.id, `Canal interno de entregas configurado: #${channel.name}.`);
-      return await interaction.reply({ content: `${channel} agora está liberado somente para **Moderadores, Supervisores (SPV comum) e Recrutas**, além do dono do servidor e do bot. Ele receberá mensagens apenas quando a troca for confirmada como entregue ao cliente.`, flags: MessageFlags.Ephemeral });
+      return await interaction.reply({ content: `${channel} agora está liberado para **Moderador Sênior, Coordenadores e Supervisores** autorizados, além do dono do servidor e do bot. Moderadores (Punidores) não recebem acesso ao canal de entregas.`, flags: MessageFlags.Ephemeral });
     }
 
     if (command === 'configurar-comunidade') {
