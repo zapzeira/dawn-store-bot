@@ -2958,6 +2958,111 @@ async function secureApplicationResultsChannel(guild, channel) {
   return channel;
 }
 
+async function configureDawnStaffPermissions(guild) {
+  await guild.roles.fetch().catch(() => {});
+  await guild.channels.fetch().catch(() => null);
+
+  const botMember = await guild.members.fetchMe();
+  if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles)) {
+    throw new Error('O bot precisa de Gerenciar Cargos para configurar os punidores.');
+  }
+  if (!botMember.permissions.has(PermissionFlagsBits.ManageChannels)) {
+    throw new Error('O bot precisa de Gerenciar Canais para atualizar os acessos dos tickets e formulários.');
+  }
+
+  const punisherRole = findRole(guild, 'moderators');
+  if (!punisherRole) {
+    throw new Error('Não encontrei o cargo Moderadores (Punidores). Confira o nome do cargo no Discord.');
+  }
+  if (!punisherRole.editable) {
+    throw new Error('O cargo do bot precisa ficar acima de Moderadores (Punidores).');
+  }
+
+  // Permissões nativas de moderação: timeout, expulsão, mensagens e auditoria.
+  // Banimento, Administrador, Gerenciar Cargos e Gerenciar Canais não são concedidos.
+  await punisherRole.setPermissions([
+    PermissionFlagsBits.ModerateMembers,
+    PermissionFlagsBits.KickMembers,
+    PermissionFlagsBits.ManageMessages,
+    PermissionFlagsBits.ViewAuditLog
+  ], 'DAWN STORE: permissões específicas do cargo Moderadores (Punidores)');
+
+  const salesRoles = salesTicketRoles(guild);
+  if (!salesRoles.length) {
+    throw new Error('Não encontrei os cargos autorizados para tickets de compra/troca.');
+  }
+
+  let updatedCategory = false;
+  const category = guild.channels.cache.find(channel =>
+    channel.type === ChannelType.GuildCategory &&
+    norm(channel.name) === norm(SALES_CATEGORY)
+  );
+  if (category) {
+    await category.permissionOverwrites.set(
+      salesCategoryOverwrites(guild, salesRoles),
+      'DAWN STORE: acesso aos tickets restrito a Moderador Sênior, coordenadores e supervisores'
+    );
+    updatedCategory = true;
+  }
+
+  let updatedOrders = 0;
+  for (const order of Object.values(data.orders || {})) {
+    if (order.type !== 'trade' || order.status !== 'open' || !order.channelId) continue;
+    const channel = guild.channels.cache.get(order.channelId)
+      || await guild.channels.fetch(order.channelId).catch(() => null);
+    if (!channel || channel.type !== ChannelType.GuildText) continue;
+    await channel.permissionOverwrites.set(
+      ticketOverwrites(guild, order.userId, salesRoles),
+      'DAWN STORE: aplicar nova equipe autorizada do ticket'
+    );
+    updatedOrders++;
+  }
+
+  let updatedSupportTickets = 0;
+  for (const ticket of Object.values(data.supportTickets || {})) {
+    if (!ticket || ticket.guildId !== guild.id || ticket.status !== 'open' || !ticket.channelId) continue;
+    const channel = guild.channels.cache.get(ticket.channelId)
+      || await guild.channels.fetch(ticket.channelId).catch(() => null);
+    if (!channel || channel.type !== ChannelType.GuildText) continue;
+    await applySupportTicketPermissions(guild, channel, ticket);
+    updatedSupportTickets++;
+  }
+
+  let reviewChannel = null;
+  const savedReviewId = data.settings?.applicationResultsChannelId;
+  if (savedReviewId) {
+    reviewChannel = guild.channels.cache.get(savedReviewId)
+      || await guild.channels.fetch(savedReviewId).catch(() => null);
+  }
+  if (!reviewChannel || reviewChannel.type !== ChannelType.GuildText) {
+    reviewChannel = findTextChannelByName(guild, 'analise formularios');
+  }
+  if (reviewChannel) {
+    await secureApplicationResultsChannel(guild, reviewChannel);
+    data.settings.applicationResultsChannelId = reviewChannel.id;
+    saveData();
+  }
+
+  let updatedDeliveryChannel = false;
+  const deliveryId = data.settings?.deliveryChannelId;
+  const deliveryChannel = deliveryId
+    ? guild.channels.cache.get(deliveryId) || await guild.channels.fetch(deliveryId).catch(() => null)
+    : null;
+  if (deliveryChannel?.type === ChannelType.GuildText) {
+    await configureStaffOnlyChannel(guild, deliveryChannel, 'entregas concluídas', SALES_TICKET_ROLE_KEYS);
+    updatedDeliveryChannel = true;
+  }
+
+  return {
+    punisherRole: punisherRole.name,
+    updatedCategory,
+    updatedOrders,
+    updatedSupportTickets,
+    reviewChannel: reviewChannel?.name || null,
+    updatedDeliveryChannel
+  };
+}
+
 async function getApplicationReviewChannel(guild) {
   await guild.channels.fetch().catch(() => null);
   const savedChannelId = data.settings?.applicationResultsChannelId;
