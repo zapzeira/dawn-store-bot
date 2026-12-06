@@ -29,7 +29,7 @@ const MODERATION_ROLE_DEFINITIONS = Object.freeze([
     key: 'recruitMod',
     name: '🔰 Recruta (Mod)',
     color: 0xD4AC0D,
-    responsibility: 'É a etapa de formação depois de Recruta (Vigilante). Após a etapa de uma semana, escolhe entre seguir para Moderadores (Punidores) ou Suporte de Dúvidas.'
+    responsibility: 'É a etapa de formação depois de Recruta (Vigilante). Após a etapa de uma semana, escolhe entre seguir para Moderadores (Punidores) ou Suporte de Dúvidas usando os botões de escolha no fim do Manual Oficial da Staff.'
   }
 ]);
 
