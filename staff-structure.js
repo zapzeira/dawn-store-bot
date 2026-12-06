@@ -144,7 +144,7 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
     access: 'Top 3 e Supervisores (Ticket On).',
     commands: [
       'estoque-adicionar', 'estoque-remover', 'preco-definir', 'estoque-limite-baixo',
-      'historico-estoque', 'historico-precos', 'fidelidade-creditar',
+      'historico-estoque', 'fidelidade-creditar',
       'cupom-criar', 'cupom-desativar', 'ranking-vendas', 'relatorio'
     ]
   },
