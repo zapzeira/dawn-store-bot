@@ -3821,7 +3821,7 @@ const commands = [
 
   new SlashCommandBuilder()
     .setName('staff-cargos-configurar')
-    .setDescription('Cria e organiza os cargos da hierarquia atualizada da equipe'),
+    .setDescription('Confere e cria somente os cargos da hierarquia que estiverem faltando'),
 
   new SlashCommandBuilder()
     .setName('staff-permissoes-configurar')
@@ -4178,7 +4178,7 @@ async function handleOrderButton(interaction) {
     if (action === 'claim') {
       if (!staff) {
         return await interaction.editReply({
-          content: 'Somente Moderadores (Ticket On) e cargos superiores podem assumir pedidos.'
+          content: 'Somente Moderador Sênior, Coordenadores e Supervisores autorizados podem assumir pedidos.'
         });
       }
 
@@ -5108,11 +5108,47 @@ client.on(Events.InteractionCreate, async interaction => {
         const names = result.roles.map(role => '• ' + role.name).join('\n');
         const createdLine = result.created.length
           ? 'Criados agora: **' + result.created.length + '**.'
-          : 'Os cinco cargos já existiam; a ordem foi conferida e ajustada.';
+          : 'Os cargos já existiam; a ordem manual do servidor foi preservada.';
         recordAudit(guild, 'moderation_roles_configured', interaction.user.id, 'Hierarquia de cinco cargos de moderação criada/organizada.', { meta: { created: result.created.length } });
         return await interaction.editReply('✅ **Trilha de moderação configurada.**\n' + createdLine + '\n\n' + names + '\n\nOs cargos foram criados sem permissões administrativas ou de punição automáticas. Configure somente os acessos necessários nas configurações de cargos do Discord.');
       } catch (error) {
         return await interaction.editReply('❌ Não consegui concluir a configuração: ' + String(error.message || error).slice(0, 350));
+      }
+    }
+
+    if (command === 'staff-permissoes-configurar') {
+      if (!member || !isAdminOrAbove(member)) {
+        return await interaction.reply({
+          content: '⛔ Somente Supervisor Admin e cargos acima podem alterar as permissões globais da STAFF.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+      try {
+        const result = await configureDawnStaffPermissions(guild);
+        recordAudit(guild, 'staff_permissions_configured', interaction.user.id,
+          'Permissões de punidores, tickets e análise de formulários atualizadas.',
+          { meta: {
+            updatedOrders: result.updatedOrders,
+            updatedSupportTickets: result.updatedSupportTickets,
+            reviewChannel: result.reviewChannel
+          } }
+        );
+        const reviewLine = result.reviewChannel
+          ? '📨 Análise de formulários: **' + result.reviewChannel + '** (supervisores e Inspetor de Membros Dedicados podem visualizar).'
+          : '📨 Canal análise-formulários: não encontrado; será atualizado quando existir.';
+        return await interaction.editReply(
+          '✅ **Permissões da STAFF atualizadas.**\n' +
+          '🔨 **' + result.punisherRole + '**: timeout, expulsão, gerenciar mensagens e ver auditoria. Sem Administrador, Gerenciar Cargos ou banimento.\n' +
+          '🎫 Tickets de compra/troca: **' + result.updatedOrders + '** ticket(s) atualizado(s); Moderador Sênior, Coordenadores e Supervisores têm acesso. Punidores ficam de fora.\n' +
+          '🗂️ Categoria de tickets: ' + (result.updatedCategory ? 'atualizada.' : 'ainda não existe; será criada com as permissões novas.') + '\n' +
+          '💬 Tickets de suporte: **' + result.updatedSupportTickets + '** atualizado(s).\n' +
+          reviewLine + '\n' +
+          '🛷 Canal de entregas: ' + (result.updatedDeliveryChannel ? 'permissões atualizadas.' : 'não configurado; nada foi alterado.')
+        );
+      } catch (error) {
+        console.error('Falha ao configurar permissões da STAFF:', error);
+        return await interaction.editReply('❌ Não consegui atualizar as permissões: ' + String(error.message || error).slice(0, 350));
       }
     }
 
@@ -6075,6 +6111,14 @@ client.on(Events.InteractionCreate, async interaction => {
     }
 
     if (command === 'desempenho') {
+      const moderationChief = findRole(guild, 'modChief');
+      const canReviewStaff = Boolean(member && (
+        isOrderManager(member) ||
+        (moderationChief && member.roles.cache.has(moderationChief.id))
+      ));
+      if (!canReviewStaff) {
+        return await interaction.reply({ content: '⛔ O painel de dedicação da equipe é restrito à liderança e ao Chefe de Moderação.', flags: MessageFlags.Ephemeral });
+      }
       const period = interaction.options.getString('periodo') || '30';
       const sinceMs = period === 'all' ? 0 : Date.now() - Number(period) * 24 * 60 * 60 * 1000;
       const members = [...guild.members.cache.values()].filter(isRecognizedStaff).map(m => ({
