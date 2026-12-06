@@ -44,6 +44,10 @@ const {
 const {
   MODERATION_ROLE_DEFINITIONS, HIERARCHY_GROUPS, buildStaffManualSections
 } = require('./staff-structure');
+const {
+  MAX_STORE_CART_ITEMS, createStoreCart, isStoreCartExpired,
+  addStoreCartFruit, storeCartTotal
+} = require('./store-cart');
 
 // =========================================================
 // DAWN STORE | PEDIDOS E TROCAS DENTRO DO JOGO
@@ -134,9 +138,22 @@ const LOYALTY_TIERS = [
 ];
 const MAX_FRUIT_PRICE = 1000;
 const GIVEAWAY_CHECK_INTERVAL_MS = 30_000;
+const RESENHA_PROMPTS = [
+  '🎲 **Desafio:** escolha duas frutas do catálogo e invente um combo que ninguém pensou ainda.',
+  '😂 **Pergunta:** qual foi a troca mais engraçada ou inesperada que já aconteceu com você no Blox Fruits?',
+  '🔥 **Debate:** qual fruta merece voltar ao estoque com mais frequência? Defenda sua escolha.',
+  '🧠 **Desafio:** monte um trio de frutas para PvP, farm e mobilidade — uma para cada função.',
+  '🏝️ **Pergunta:** se pudesse passar um dia inteiro em uma ilha do Blox Fruits, qual escolheria?',
+  '🏆 **Resenha:** qual fruta você acha que é subestimada e merece mais respeito?',
+  '🎭 **Desafio:** descreva sua fruta favorita sem falar o nome e deixe o chat adivinhar.',
+  '⚔️ **Debate:** vale mais uma fruta rara ou um combo bem montado? Explique.',
+  '🌪️ **Pergunta:** qual habilidade de fruta você escolheria para usar na vida real?',
+  '🎁 **Desafio:** crie um nome para um combo de quatro frutas que você gostaria de ver na loja.'
+];
 const giveawayLocks = new Set();
 const ticketDeletionLocks = new Set();
-const STORE_BANNER_URL = process.env.STORE_BANNER_URL || '';
+const STORE_BANNER_URL = process.env.STORE_BANNER_URL ||
+  'https://raw.githubusercontent.com/zapzeira/dawn-store-bot/main/assets/dawn-store-banner.jpg';
 const DEFAULT_FRUIT_IMAGE_URLS = {
   Control: 'https://cdn.dfg.com.br/itemimages/964325962-fruta-control-blox-fruits-Q17R.webp',
   Gas: 'https://wikiassets.net/bloxfruits-3bec24/images/20b26681dda188c523cd23a73425e1d8.webp',
@@ -2199,6 +2216,7 @@ const creating = new Set();
 
 // Trava por pedido: impede dois cliques simultâneos no mesmo ticket.
 const busyOrders = new Set();
+const storeCarts = new Map();
 
 function makeOrderId() {
   return `DS-${Date.now().toString().slice(-8)}-${randomUUID().replace(/-/g, '').slice(0, 10).toUpperCase()}`;
@@ -2219,6 +2237,284 @@ function releaseOrder(orderId, reason, by = 'sistema') {
   saveData();
 
   return true;
+}
+
+function getStoreCart(userId, guildId) {
+  const cart = storeCarts.get(userId);
+  if (!cart || cart.guildId !== guildId || isStoreCartExpired(cart)) {
+    storeCarts.delete(userId);
+    return null;
+  }
+  return cart;
+}
+
+function buildStoreCartEmbed(userId, cart, title = '🛒 DAWN STORE | SEU CARRINHO') {
+  const lines = cart.items.map((fruit, index) =>
+    '**' + (index + 1) + '. ' + fruit + '** — ' + money(fruitPrice(fruit))
+  );
+  const baseTotal = storeCartTotal(cart.items, fruitPrice);
+  const customerPrice = loyaltyPriceFor(userId, baseTotal);
+  const discountLine = customerPrice.discountPercent
+    ? '\\n🎖️ Clube DAWN: ' + customerPrice.discountPercent + '% OFF (economia de ' + money(customerPrice.discountAmount) + ')'
+    : '';
+  return embed(
+    title,
+    lines.join('\\n') + '\\n\\n**Frutas no carrinho:** ' + cart.items.length + '/' + MAX_STORE_CART_ITEMS +
+    '\\n**Total:** ' + money(customerPrice.finalPrice ?? baseTotal) + discountLine +
+    '\\n\\nEscolha **Pegar mais uma fruta** para continuar ou **Ir para pagamento** para abrir seu ticket e receber a cobrança Pix.'
+  );
+}
+
+function buildStoreCartActionRow(cart) {
+  const addDisabled = cart.items.length >= MAX_STORE_CART_ITEMS;
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('store:cart:checkout')
+      .setLabel('Ir para pagamento')
+      .setEmoji('💳')
+      .setStyle(ButtonStyle.Success),
+    new ButtonBuilder()
+      .setCustomId('store:cart:add')
+      .setLabel(addDisabled ? 'Limite de 4 frutas atingido' : 'Pegar mais uma fruta')
+      .setEmoji(addDisabled ? '🔒' : '➕')
+      .setStyle(ButtonStyle.Secondary)
+      .setDisabled(addDisabled)
+  );
+}
+
+function buildStoreCartCategoryMenu(cart) {
+  const options = Object.entries(FRUITS)
+    .filter(([, group]) => group.fruits.some(fruit =>
+      !cart.items.includes(fruit) && availableAcrossAccounts(fruit) > 0
+    ))
+    .map(([key, group]) => ({
+      label: group.label,
+      value: key,
+      emoji: group.emoji,
+      description: group.fruits.filter(fruit =>
+        !cart.items.includes(fruit) && availableAcrossAccounts(fruit) > 0
+      ).length + ' fruta(s) disponível(is)'
+    }));
+  if (!options.length) return null;
+  return new StringSelectMenuBuilder()
+    .setCustomId('store:cart:category')
+    .setPlaceholder('🍈 Escolha a categoria da próxima fruta')
+    .addOptions(options);
+}
+
+function buildStoreCartFruitMenu(groupKey, cart, userId) {
+  const group = FRUITS[groupKey];
+  if (!group) return null;
+  const options = group.fruits
+    .filter(fruit => !cart.items.includes(fruit) && availableAcrossAccounts(fruit) > 0)
+    .map(fruit => {
+      const priced = loyaltyPriceFor(userId, fruitPrice(fruit));
+      const priceText = priced.finalPrice === null
+        ? 'Preço em atualização'
+        : money(priced.finalPrice) + (priced.discountPercent ? ' (-' + priced.discountPercent + '% Clube DAWN)' : '');
+      return {
+        label: fruit,
+        value: fruit,
+        description: (priceText + ' • ' + availableAcrossAccounts(fruit) + ' disponível(is)').slice(0, 100)
+      };
+    });
+  if (!options.length) return null;
+  return new StringSelectMenuBuilder()
+    .setCustomId('store:cart:fruit:' + groupKey)
+    .setPlaceholder('Escolha mais uma fruta ' + group.label.toLowerCase())
+    .addOptions(options);
+}
+
+async function addFruitToStoreCart(interaction, fruit) {
+  const info = fruitInfo(fruit);
+  if (!info) {
+    return await interaction.reply({ content: 'Fruta inválida.', flags: MessageFlags.Ephemeral });
+  }
+  if (availableAcrossAccounts(info.fruit) < 1) {
+    return await interaction.update({
+      content: '😕 **' + info.fruit + '** está sem estoque. Escolha outra fruta disponível ou aguarde a reposição.',
+      embeds: [],
+      components: [new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('stock:watch:' + info.fruit)
+          .setLabel('Avisar quando voltar')
+          .setEmoji('🔔')
+          .setStyle(ButtonStyle.Secondary),
+        new ButtonBuilder()
+          .setCustomId('store:cart:show')
+          .setLabel('Voltar ao carrinho')
+          .setEmoji('🛒')
+          .setStyle(ButtonStyle.Primary)
+      )]
+    });
+  }
+
+  let cart = getStoreCart(interaction.user.id, interaction.guildId);
+  if (!cart) {
+    cart = createStoreCart(interaction.user.id, interaction.guildId);
+    storeCarts.set(interaction.user.id, cart);
+  }
+
+  const result = addStoreCartFruit(cart, info.fruit);
+  if (!result.ok) {
+    return await interaction.update({
+      embeds: [buildStoreCartEmbed(interaction.user.id, cart)],
+      components: [buildStoreCartActionRow(cart)]
+    });
+  }
+
+  return await interaction.update({
+    content: null,
+    embeds: [buildStoreCartEmbed(interaction.user.id, cart)],
+    components: [buildStoreCartActionRow(cart)],
+    allowedMentions: { parse: [] }
+  });
+}
+
+async function handleStoreCartButton(interaction) {
+  const action = interaction.customId.split(':')[2];
+  const cart = getStoreCart(interaction.user.id, interaction.guildId);
+  if (!cart) {
+    return await interaction.reply({
+      content: '⏳ Seu carrinho expirou. Abra /loja e escolha as frutas novamente.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  if (action === 'show') {
+    return await interaction.update({
+      content: null,
+      embeds: [buildStoreCartEmbed(interaction.user.id, cart)],
+      components: [buildStoreCartActionRow(cart)]
+    });
+  }
+
+  if (action === 'add') {
+    if (cart.items.length >= MAX_STORE_CART_ITEMS) {
+      return await interaction.update({
+        embeds: [buildStoreCartEmbed(interaction.user.id, cart, '🔒 LIMITE DO CARRINHO ALCANÇADO')],
+        components: [buildStoreCartActionRow(cart)]
+      });
+    }
+    const menu = buildStoreCartCategoryMenu(cart);
+    if (!menu) {
+      return await interaction.update({
+        embeds: [buildStoreCartEmbed(interaction.user.id, cart, '📦 TODAS AS FRUTAS DISPONÍVEIS JÁ ESTÃO NO CARRINHO')],
+        components: [buildStoreCartActionRow(cart)]
+      });
+    }
+    return await interaction.update({
+      content: '➕ Escolha a categoria da próxima fruta. Você ainda pode adicionar ' +
+        (MAX_STORE_CART_ITEMS - cart.items.length) + ' fruta(s).',
+      embeds: [],
+      components: [
+        new ActionRowBuilder().addComponents(menu),
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId('store:cart:show')
+            .setLabel('Voltar ao carrinho')
+            .setEmoji('🛒')
+            .setStyle(ButtonStyle.Secondary)
+        )
+      ]
+    });
+  }
+
+  if (action === 'checkout') {
+    let baseTotal;
+    try {
+      baseTotal = storeCartTotal(cart.items, fruitPrice);
+    } catch (error) {
+      return await interaction.update({
+        content: '❌ ' + error.message + ' Remova essa fruta do carrinho voltando ao catálogo.',
+        embeds: [buildStoreCartEmbed(interaction.user.id, cart)],
+        components: [buildStoreCartActionRow(cart)]
+      });
+    }
+    const items = [...cart.items];
+    const info = {
+      fruit: items.join(' + '),
+      items,
+      price: baseTotal,
+      rarity: 'Carrinho • ' + items.length + ' fruta(s)'
+    };
+    storeCarts.delete(interaction.user.id);
+    await interaction.update({
+      content: '🧾 Carrinho confirmado. Estou preparando seu pedido...',
+      embeds: [],
+      components: []
+    });
+    return await openOrder(interaction, info);
+  }
+
+  return await interaction.reply({ content: 'Ação do carrinho inválida.', flags: MessageFlags.Ephemeral });
+}
+
+async function handleStoreCartSelect(interaction) {
+  const cart = getStoreCart(interaction.user.id, interaction.guildId);
+  if (!cart) {
+    return await interaction.reply({
+      content: '⏳ Seu carrinho expirou. Abra /loja e escolha as frutas novamente.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  if (interaction.customId === 'store:cart:category') {
+    const groupKey = interaction.values[0];
+    const menu = buildStoreCartFruitMenu(groupKey, cart, interaction.user.id);
+    if (!menu) {
+      return await interaction.update({
+        content: 'Essa categoria não tem frutas disponíveis que ainda não estejam no seu carrinho.',
+        embeds: [buildStoreCartEmbed(interaction.user.id, cart)],
+        components: [
+          buildStoreCartActionRow(cart),
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder().setCustomId('store:cart:add').setLabel('Escolher outra categoria').setEmoji('➕').setStyle(ButtonStyle.Secondary)
+          )
+        ]
+      });
+    }
+    return await interaction.update({
+      content: '🍈 Escolha a próxima fruta. O limite é de quatro frutas por pedido.',
+      embeds: [],
+      components: [
+        new ActionRowBuilder().addComponents(menu),
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId('store:cart:show')
+            .setLabel('Voltar ao carrinho')
+            .setEmoji('🛒')
+            .setStyle(ButtonStyle.Secondary)
+        )
+      ]
+    });
+  }
+
+  if (interaction.customId.startsWith('store:cart:fruit:')) {
+    const groupKey = interaction.customId.split(':')[3];
+    const fruit = interaction.values[0];
+    if (!FRUITS[groupKey]?.fruits.includes(fruit)) {
+      return await interaction.reply({ content: 'Fruta inválida para essa categoria.', flags: MessageFlags.Ephemeral });
+    }
+    return await addFruitToStoreCart(interaction, fruit);
+  }
+
+  return await interaction.reply({ content: 'Seleção de carrinho inválida.', flags: MessageFlags.Ephemeral });
+}
+
+async function handleResenhaButton(interaction) {
+  const prompt = RESENHA_PROMPTS[Math.floor(Math.random() * RESENHA_PROMPTS.length)];
+  return await interaction.reply({
+    embeds: [embed('🎉 DAWN STORE | HORA DA RESENHA', prompt + '\\n\\nResponda no chat da comunidade e marque a galera para participar.')],
+    components: [new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('resenha:random')
+        .setLabel('Outra resenha')
+        .setEmoji('🎲')
+        .setStyle(ButtonStyle.Secondary)
+    )],
+    flags: MessageFlags.Ephemeral
+  });
 }
 
 async function openOrder(interaction, info) {
