@@ -2034,6 +2034,8 @@ async function changeStaff(actor, target, action) {
 }
 
 async function publishHierarchy(guild, channel) {
+  // Atualiza o cache antes de contar apenas membros humanos (sem exibir nomes).
+  await guild.members.fetch().catch(() => {});
   const result = embed(
     '🌅 DAWN STORE | HIERARQUIA OFICIAL',
     'Estrutura de cargos e quantidade de membros por função. A publicação não mostra nomes individuais nem o cargo pessoal de proprietário.'
