@@ -5003,13 +5003,25 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!member || !isStaffManager(member)) {
         return await interaction.reply({ content: '⛔ Somente a liderança e a chefia de moderação podem publicar o manual.', flags: MessageFlags.Ephemeral });
       }
+
+      // A configuração de permissões e o envio de várias páginas podem levar mais
+      // de 3 segundos. Reconhece a interação antes de iniciar as operações.
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+
       const channel = interaction.options.getChannel('canal') || interaction.channel;
       try {
         await configureStaffOnlyChannel(guild, channel, 'manual oficial da equipe');
         const pages = await publishStaffManual(channel);
-        return await interaction.reply({ content: '✅ Manual publicado em ' + channel + ' (' + pages + ' páginas). O canal agora é privado para os cargos oficiais da equipe. O manual não contém nomes de membros nem o cargo pessoal de proprietário.', flags: MessageFlags.Ephemeral });
+        return await interaction.editReply({
+          content: '✅ Manual publicado em ' + channel + ' (' + pages + ' páginas). O canal agora é privado para os cargos oficiais da equipe. O manual não contém nomes de membros nem o cargo pessoal de proprietário.',
+          allowedMentions: { parse: [] }
+        });
       } catch (error) {
-        return await interaction.reply({ content: '❌ Não consegui publicar o manual: ' + String(error.message || error).slice(0, 300), flags: MessageFlags.Ephemeral });
+        console.error('Falha ao publicar o manual da STAFF:', error);
+        return await interaction.editReply({
+          content: '❌ Não consegui publicar o manual: ' + String(error.message || error).slice(0, 300),
+          allowedMentions: { parse: [] }
+        });
       }
     }
 
