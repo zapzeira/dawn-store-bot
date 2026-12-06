@@ -312,10 +312,10 @@ client.on(Events.GuildMemberAdd, async member => {
       .setColor(GOLD)
       .setTitle('🎄 Bem-vindo(a) à DAWN STORE!')
       .setDescription(
-        `Fala, ${member}! Que bom ter você com a gente! ❤️\\n\\n` +
-        '🎁 **Explore a loja** e confira os produtos disponíveis.\\n' +
-        '💬 **Participe da comunidade**, faça amizades e aproveite a resenha.\\n' +
-        '🎫 **Precisa de ajuda?** Abra um ticket para falar com nossa equipe.\\n\\n' +
+        `Fala, ${member}! Que bom ter você com a gente! ❤️\n\n` +
+        '🎁 **Explore a loja** e confira os produtos disponíveis.\n' +
+        '💬 **Participe da comunidade**, faça amizades e aproveite a resenha.\n' +
+        '🎫 **Precisa de ajuda?** Abra um ticket para falar com nossa equipe.\n\n' +
         '**Leia as regras e fique à vontade. Sua presença faz parte da nossa história!**'
       )
       .setThumbnail(member.user.displayAvatarURL({ size: 256 }))
