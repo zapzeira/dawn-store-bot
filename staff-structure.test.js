@@ -4,34 +4,68 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   MODERATION_ROLE_DEFINITIONS,
+  PROMOTION_PATH,
   HIERARCHY_GROUPS,
   buildStaffManualSections
 } = require('./staff-structure');
 
-test('defines exactly five distinct moderation roles in descending order', () => {
+test('defines the five current staff roles and the two progression milestones', () => {
   assert.equal(MODERATION_ROLE_DEFINITIONS.length, 5);
-  assert.equal(new Set(MODERATION_ROLE_DEFINITIONS.map(role => role.key)).size, 5);
-  assert.equal(new Set(MODERATION_ROLE_DEFINITIONS.map(role => role.name)).size, 5);
   assert.deepEqual(MODERATION_ROLE_DEFINITIONS.map(role => role.key), [
-    'modChief', 'modSupervisor', 'modCoordinator', 'modInspector', 'modSenior'
+    'modChief', 'supervisorRecruits', 'dedicatedInspector', 'modSenior', 'recruitMod'
   ]);
+  assert.equal(PROMOTION_PATH.find(step => step.from === '🔰 Recruta (Vigilante)').minimumDays, 7);
+  assert.equal(PROMOTION_PATH.find(step => step.from === '🔨 Moderadores (Ticket On)').minimumDays, 30);
+  assert.equal(PROMOTION_PATH.find(step => step.from === '⭐ Moderador Sênior').minimumDays, 37);
 });
 
-test('public hierarchy omits the owner role and both bot roles', () => {
+test('public hierarchy follows the updated role names and omits bots and owner role', () => {
   const text = HIERARCHY_GROUPS.map(group => group.label).join('\n');
-  assert.match(text, /Supervisor \(Dawn\)/);
-  assert.match(text, /Supervisor \(Head\)/);
-  assert.match(text, /Supervisor \(Admin\)/);
+  for (const title of [
+    'Supervisor (Dawn)',
+    'Supervisor (Head)',
+    'Coordenador Geral',
+    'Suporte Geral',
+    'Coordenador de Supervisores',
+    'Supervisor (Admin)',
+    'Supervisores (Ticket On)',
+    'Chefe de Moderação',
+    'Supervisor dos Recrutas',
+    'Inspetor de Membros Dedicados',
+    'Moderador Sênior',
+    'Moderadores (Ticket On)',
+    'Suporte de Dúvidas',
+    'Recruta (Mod)',
+    'Recruta (Vigilante)',
+    'Dev Geral'
+  ]) assert.ok(text.includes(title), 'missing hierarchy title: ' + title);
   assert.doesNotMatch(text, /Dawnnight-owner|DAWN STORE|Loritta/i);
 });
 
-test('manual describes each new moderation role and renders known commands', () => {
+test('manual explains the separate recruit branches and dual support-inspector role', () => {
+  const sections = buildStaffManualSections([]);
+  const rendered = sections.map(section => section.title + '\n' + section.description).join('\n');
+  assert.match(rendered, /escolhe entre a trilha de Moderadores ou Suporte de Dúvidas/);
+  assert.match(rendered, /mantém os dois cargos ao mesmo tempo/);
+  assert.match(rendered, /37 dias/);
+  assert.match(rendered, /7 dias/);
+});
+
+test('manual renders command descriptions and all groups include the new commands', () => {
   const sections = buildStaffManualSections([
-    { name: 'staff-promover', description: 'Promove um membro um nível.' },
+    { name: 'staff-trilha', description: 'Define a função de um membro.' },
+    { name: 'staff-cargos-configurar', description: 'Organiza a hierarquia.' },
     { name: 'suporte-assumir', description: 'Assume o ticket de suporte.' }
   ]);
   const rendered = sections.map(section => section.title + '\n' + section.description).join('\n');
-  for (const role of MODERATION_ROLE_DEFINITIONS) assert.ok(rendered.includes(role.name));
-  assert.match(rendered, /\/staff-promover/);
+  assert.match(rendered, /\/staff-trilha/);
+  assert.match(rendered, /\/staff-cargos-configurar/);
   assert.match(rendered, /\/suporte-assumir/);
+  assert.match(rendered, /Organiza a hierarquia/);
+});
+
+test('each command group has unique names', () => {
+  const { STAFF_COMMAND_GROUPS } = require('./staff-structure');
+  const all = STAFF_COMMAND_GROUPS.flatMap(group => group.commands);
+  assert.equal(new Set(all).size, all.length);
 });
