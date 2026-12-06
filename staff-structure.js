@@ -29,13 +29,13 @@ const MODERATION_ROLE_DEFINITIONS = Object.freeze([
     key: 'recruitMod',
     name: '🔰 Recruta (Mod)',
     color: 0xD4AC0D,
-    responsibility: 'É a etapa de formação depois de Recruta (Vigilante). Após a etapa de uma semana, escolhe entre seguir para Moderadores (Ticket On) ou Suporte de Dúvidas.'
+    responsibility: 'É a etapa de formação depois de Recruta (Vigilante). Após a etapa de uma semana, escolhe entre seguir para Moderadores (Punidores) ou Suporte de Dúvidas.'
   }
 ]);
 
 const PROMOTION_PATH = Object.freeze([
   { from: '🔰 Recruta (Vigilante)', to: '🔰 Recruta (Mod)', minimumDays: 7, note: 'Depois da etapa inicial, o membro escolhe a trilha de suporte ou moderação.' },
-  { from: '🔰 Recruta (Mod)', to: '🔨 Moderadores (Ticket On) ou 🎫 Suporte de Dúvidas', minimumDays: null, note: 'Escolha de trilha após avaliação do período de formação.' },
+  { from: '🔰 Recruta (Mod)', to: '🔨 Moderadores (Punidores) ou 🎫 Suporte de Dúvidas', minimumDays: null, note: 'Escolha de trilha após avaliação do período de formação.' },
   { from: '🔨 Moderadores (Punidores)', to: '⭐ Moderador Sênior', minimumDays: 30, note: 'Um mês na função de Moderador/Punidor; o Moderador Sênior passa a atender tickets.' },
   { from: '⭐ Moderador Sênior', to: '🏆 Chefe de Moderação', minimumDays: 37, note: 'Um mês e uma semana como Moderador Sênior.' },
   { from: '🎫 Suporte de Dúvidas', to: '🔎 Inspetor de Membros Dedicados', minimumDays: null, note: 'Reconhecimento por dedicação; mantém os dois cargos simultaneamente.' }
@@ -178,7 +178,7 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
   },
   {
     title: '📊 RELATÓRIOS E INDICADORES',
-    access: 'Consulta liberada a todos os membros pelo comportamento atual do bot; estes comandos não alteram dados.',
+    access: 'Auditoria e consultas públicas conforme o comando; /desempenho é restrito à liderança e ao Chefe de Moderação.',
     commands: ['auditoria', 'desempenho', 'registro-geral', 'historico-precos', 'cupons']
   },
   {
