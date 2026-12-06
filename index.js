@@ -2552,7 +2552,7 @@ async function handleResenhaButton(interaction) {
   const prompt = RESENHA_PROMPTS[Math.floor(Math.random() * RESENHA_PROMPTS.length)];
   try {
     await destination.send({
-      embeds: [embed('🎉 DAWN STORE | HORA DA RESENHA', prompt + '\\n\\nResponda aqui no chat e marque a galera para participar.')],
+      embeds: [embed('🎉 DAWN STORE | HORA DA RESENHA', prompt + '\n\nResponda aqui no chat e marque a galera para participar.')],
       components: [new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId('resenha:random')
