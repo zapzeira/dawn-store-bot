@@ -5011,39 +5011,35 @@ client.on(Events.InteractionCreate, async interaction => {
 
     // ESCOLHA VOLUNTÁRIA DA TRILHA DO RECRUTA (MOD)
     if (interaction.isButton() && interaction.customId.startsWith('staff:recruit-choice:')) {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
       const choice = interaction.customId.split(':')[2];
+      const actingMember = await guild.members.fetch(interaction.user.id).catch(() => null);
+      if (!actingMember) {
+        return await interaction.editReply('❌ Não consegui localizar seu membro no servidor. Tente novamente.');
+      }
       const recruitModRole = findRole(guild, 'recruitMod');
       const recruitRole = findRole(guild, 'recruit');
       const destinationKey = choice === 'moderators' ? 'moderators' : choice === 'support' ? 'support' : null;
       const destinationRole = destinationKey ? findRole(guild, destinationKey) : null;
-      if (!recruitModRole || !interaction.member.roles.cache.has(recruitModRole.id)) {
-        return await interaction.reply({
-          content: '⛔ Somente quem está no cargo Recruta (Mod) pode escolher a trilha por este painel.',
-          flags: MessageFlags.Ephemeral
-        });
+      if (!recruitModRole || !actingMember.roles.cache.has(recruitModRole.id)) {
+        return await interaction.editReply('⛔ Somente quem está no cargo Recruta (Mod) pode escolher a trilha por este painel.');
       }
       if (!destinationRole) {
-        return await interaction.reply({
-          content: '❌ Não encontrei o cargo da trilha escolhida. Avise o Supervisor dos Recrutas.',
-          flags: MessageFlags.Ephemeral
-        });
+        return await interaction.editReply('❌ Não encontrei o cargo da trilha escolhida. Avise o Supervisor dos Recrutas.');
       }
       const botMember = await guild.members.fetchMe();
       if (!destinationRole.editable || !recruitModRole.editable ||
           (recruitRole && !recruitRole.editable) ||
           botMember.roles.highest.position <= destinationRole.position) {
-        return await interaction.reply({
-          content: '❌ O cargo do bot precisa ficar acima de Recruta (Mod), Recruta (Vigilante) e do cargo de destino.',
-          flags: MessageFlags.Ephemeral
-        });
+        return await interaction.editReply('❌ O cargo do bot precisa ficar acima de Recruta (Mod), Recruta (Vigilante) e do cargo de destino.');
       }
       try {
         const remove = [recruitModRole, recruitRole].filter(Boolean)
-          .filter(role => interaction.member.roles.cache.has(role.id));
+          .filter(role => actingMember.roles.cache.has(role.id));
         if (remove.length) {
-          await interaction.member.roles.remove(remove, 'DAWN STORE: escolha de trilha feita pelo próprio Recruta (Mod)');
+          await actingMember.roles.remove(remove, 'DAWN STORE: escolha de trilha feita pelo próprio Recruta (Mod)');
         }
-        await interaction.member.roles.add(destinationRole, 'DAWN STORE: trilha escolhida pelo Recruta (Mod)');
+        await actingMember.roles.add(destinationRole, 'DAWN STORE: trilha escolhida pelo Recruta (Mod)');
         const label = choice === 'moderators' ? 'Moderadores (Punidores)' : 'Suporte de Dúvidas';
         recordAudit(guild, 'recruit_path_self_selected', interaction.user.id,
           interaction.user.tag + ' escolheu a trilha ' + label + '.',
@@ -5053,17 +5049,10 @@ client.on(Events.InteractionCreate, async interaction => {
           '🧭 RECRUTA ESCOLHEU SUA TRILHA',
           'Membro: <@' + interaction.user.id + '>\nTrilha escolhida: **' + label + '**\nSupervisor dos Recrutas: acompanhe a transição.'
         ));
-        return await interaction.reply({
-          content: '✅ Sua escolha foi registrada: **' + label + '**. Bem-vindo à nova etapa!',
-          flags: MessageFlags.Ephemeral,
-          allowedMentions: { parse: [] }
-        });
+        return await interaction.editReply('✅ Sua escolha foi registrada: **' + label + '**. Bem-vindo à nova etapa!');
       } catch (error) {
         console.error('Falha ao registrar escolha de trilha do Recruta (Mod):', error);
-        return await interaction.reply({
-          content: '❌ Não consegui atualizar seu cargo. Avise o Supervisor dos Recrutas e confira a posição do bot.',
-          flags: MessageFlags.Ephemeral
-        });
+        return await interaction.editReply('❌ Não consegui atualizar seu cargo. Avise o Supervisor dos Recrutas e confira a posição do bot.');
       }
     }
 
