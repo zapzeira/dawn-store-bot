@@ -5,91 +5,124 @@ const MODERATION_ROLE_DEFINITIONS = Object.freeze([
     key: 'modChief',
     name: '🏆 Chefe de Moderação',
     color: 0xB93838,
-    responsibility: 'Comanda a área de moderação, define prioridades, valida decisões graves, orienta a supervisão e presta contas à liderança principal.'
+    responsibility: 'É o responsável máximo pela moderação do servidor. Orienta a equipe, analisa casos graves, revisa decisões e presta contas à liderança principal.'
   },
   {
-    key: 'modSupervisor',
-    name: '🛡️ Supervisor de Moderação',
+    key: 'supervisorRecruits',
+    name: '🧭 Supervisor dos Recrutas',
     color: 0x8E44AD,
-    responsibility: 'Acompanha a equipe diariamente, revisa ocorrências, orienta coordenadores e supervisiona a aplicação consistente das regras.'
+    responsibility: 'Acompanha Recrutas (Vigilante) e Recrutas (Mod), organiza o treinamento, revisa denúncias e decide quando o recruta está pronto para escolher uma trilha.'
   },
   {
-    key: 'modCoordinator',
-    name: '⚖️ Coordenador de Moderação',
-    color: 0x2874A6,
-    responsibility: 'Organiza escalas e tarefas, acompanha pendências, distribui casos e garante que os moderadores sigam os procedimentos.'
-  },
-  {
-    key: 'modInspector',
-    name: '🔎 Inspetor de Moderação',
+    key: 'dedicatedInspector',
+    name: '🔎 Inspetor de Membros Dedicados',
     color: 0x117864,
-    responsibility: 'Confere denúncias e evidências, revisa a qualidade das decisões, identifica reincidências e encaminha casos duvidosos à coordenação.'
+    responsibility: 'É um reconhecimento avançado da trilha de Suporte de Dúvidas. A pessoa continua com Suporte de Dúvidas e também recebe este cargo; ajuda a revisar atendimentos e orientar membros dedicados.'
   },
   {
     key: 'modSenior',
     name: '⭐ Moderador Sênior',
     color: 0xB7950B,
-    responsibility: 'Atua nos casos cotidianos com experiência, ajuda moderadores novos e encaminha infrações graves ou situações sensíveis à supervisão.'
+    responsibility: 'É o moderador experiente. Resolve ocorrências comuns com autonomia dentro das regras, orienta moderadores e encaminha situações graves ao Chefe de Moderação.'
+  },
+  {
+    key: 'recruitMod',
+    name: '🔰 Recruta (Mod)',
+    color: 0xD4AC0D,
+    responsibility: 'É a etapa de formação depois de Recruta (Vigilante). Após a etapa de uma semana, escolhe entre seguir para Moderadores (Ticket On) ou Suporte de Dúvidas.'
   }
 ]);
 
+const PROMOTION_PATH = Object.freeze([
+  { from: '🔰 Recruta (Vigilante)', to: '🔰 Recruta (Mod)', minimumDays: 7, note: 'Depois da etapa inicial, o membro escolhe a trilha de suporte ou moderação.' },
+  { from: '🔰 Recruta (Mod)', to: '🔨 Moderadores (Ticket On) ou 🎫 Suporte de Dúvidas', minimumDays: null, note: 'Escolha de trilha após avaliação do período de formação.' },
+  { from: '🔨 Moderadores (Ticket On)', to: '⭐ Moderador Sênior', minimumDays: 30, note: 'Um mês na função de Moderador.' },
+  { from: '⭐ Moderador Sênior', to: '🏆 Chefe de Moderação', minimumDays: 37, note: 'Um mês e uma semana como Moderador Sênior.' },
+  { from: '🎫 Suporte de Dúvidas', to: '🔎 Inspetor de Membros Dedicados', minimumDays: null, note: 'Reconhecimento por dedicação; mantém os dois cargos simultaneamente.' }
+]);
+
 const HIERARCHY_GROUPS = Object.freeze([
+  { key: 'developer', label: '💻 Dev Geral' },
   { key: 'dawn', label: '🥇 Supervisor (Dawn)' },
   { key: 'head', label: '🥈 Supervisor (Head)' },
-  { key: 'admin', label: '🥉 Supervisor (Admin)' },
+  { key: 'coordinatorGeneral', label: '🎁 Coordenador Geral' },
   { key: 'supportGeneral', label: '🎯 Suporte Geral' },
+  { key: 'coordinatorSupervisors', label: '⚖️ Coordenador de Supervisores' },
+  { key: 'admin', label: '🥉 Supervisor (Admin)' },
   { key: 'supervisors', label: '🏅 Supervisores (Ticket On)' },
-  ...MODERATION_ROLE_DEFINITIONS.map(role => ({ key: role.key, label: role.name })),
+  ...MODERATION_ROLE_DEFINITIONS.slice(0, 2).map(role => ({ key: role.key, label: role.name })),
+  { key: 'dedicatedInspector', label: '🔎 Inspetor de Membros Dedicados' },
+  { key: 'modSenior', label: '⭐ Moderador Sênior' },
   { key: 'moderators', label: '🔨 Moderadores (Ticket On)' },
   { key: 'support', label: '🎫 Suporte de Dúvidas' },
+  { key: 'recruitMod', label: '🔰 Recruta (Mod)' },
   { key: 'recruit', label: '🔰 Recruta (Vigilante)' },
-  { key: 'developer', label: '💻 Dev Geral' }
+  { key: 'team', label: '🛡️ Equipe Staff' }
 ]);
 
 const STAFF_MANUAL_SECTIONS = Object.freeze([
   {
     title: '🌅 DAWN STORE | MANUAL OFICIAL DA STAFF',
     description:
-      'Este manual define responsabilidades e limites de cada função. A hierarquia publicada mostra somente cargos e funções: não exibe nomes de membros nem o cargo pessoal de proprietário. DAWN STORE e Loritta são bots e não entram na hierarquia humana.\n\n' +
-      '**Regra geral:** trate clientes com respeito, não compartilhe informações privadas, não peça senhas ou códigos, registre decisões importantes e encaminhe situações fora da sua autoridade. Nunca aplique punições com base apenas em boatos. Preserve provas e permita revisão por alguém acima.'
+      'Este manual define responsabilidades, trilhas e limites de cada função. A hierarquia mostra os cargos e a quantidade de membros, sem nomes individuais e sem exibir o cargo pessoal de proprietário. DAWN STORE e Loritta são bots e não entram na hierarquia humana.\n\n' +
+      '**Regra geral:** trate todos com respeito, preserve dados e provas, não peça senhas ou códigos, registre decisões importantes e encaminhe situações fora da sua autoridade. Não aplique punições com base apenas em boatos. Em caso de dúvida, peça revisão.'
   },
   {
-    title: '🏅 LIDERANÇA PRINCIPAL E OPERAÇÃO',
+    title: '🏅 COORDENAÇÃO E LIDERANÇA',
     description:
-      '**🥇 Supervisor (Dawn):** liderança estratégica; define prioridades gerais, arbitra conflitos entre áreas e acompanha os resultados.\n\n' +
-      '**🥈 Supervisor (Head):** coordena os responsáveis das áreas, verifica se os processos estão sendo cumpridos e recebe escalonamentos.\n\n' +
-      '**🥉 Supervisor (Admin):** cuida da administração operacional do bot e da loja: configurações, canais, inventário, preços, cupons, relatórios e auditoria.\n\n' +
-      '**🏅 Supervisores (Ticket On):** lideram a operação de pedidos e trocas, acompanham a fila, orientam os atendentes e resolvem problemas de atendimento. No código atual, este cargo também integra o grupo de supervisão autorizado a executar comandos administrativos da loja.'
+      '**🥇 Supervisor (Dawn):** topo da liderança de supervisão; define prioridades gerais, arbitra conflitos entre áreas e acompanha resultados.\n\n' +
+      '**🥈 Supervisor (Head):** coordena as lideranças, acompanha processos e recebe escalonamentos de várias áreas.\n\n' +
+      '**🎁 Coordenador Geral:** integra as áreas, acompanha os coordenadores e ajuda a manter os processos do servidor alinhados.\n\n' +
+      '**🎯 Suporte Geral:** coordena a área de atendimento, assume casos escalados, acompanha prioridade e SLA e revisa situações complexas.\n\n' +
+      '**⚖️ Coordenador de Supervisores:** acompanha os supervisores, distribui responsabilidades e garante que os responsáveis das áreas cumpram seus processos.\n\n' +
+      '**🥉 Supervisor (Admin):** administra a operação da loja e do bot: canais, inventário, preços, cupons, relatórios e configurações.\n\n' +
+      '**🏅 Supervisores (Ticket On):** lideram pedidos e trocas, acompanham a fila, orientam os atendentes e resolvem problemas da operação de tickets.'
   },
   {
-    title: '🛡️ OS CINCO NOVOS NÍVEIS DE MODERAÇÃO',
-    description: MODERATION_ROLE_DEFINITIONS.map((role, index) =>
-      '**' + (index + 1) + '. ' + role.name + '**\n' + role.responsibility
+    title: '🛡️ TRILHA DE MODERAÇÃO',
+    description:
+      '**🏆 Chefe de Moderação:** lidera a moderação; revisa ocorrências graves, orienta a equipe e garante decisões coerentes. É um Moderador Sênior com responsabilidade de liderança.\n\n' +
+      '**🧭 Supervisor dos Recrutas:** cuida especificamente dos Recrutas (Vigilante) e Recrutas (Mod), orienta o treinamento, recebe denúncias e avalia a prontidão para a escolha de trilha.\n\n' +
+      '**⭐ Moderador Sênior:** referência da moderação cotidiana; orienta Moderadores e encaminha casos graves ao Chefe.\n\n' +
+      '**🔨 Moderadores (Ticket On):** fazem a moderação da comunidade e o trabalho designado nessa trilha. Não confundir com o cargo de atendimento de vendas, salvo quando o membro também receber esse outro cargo.\n\n' +
+      '**🔰 Recruta (Mod):** etapa de formação após Recruta (Vigilante). Depois de uma semana, o membro pode escolher entre a trilha de Moderadores ou Suporte de Dúvidas.\n\n' +
+      '**🔰 Recruta (Vigilante):** nível inicial; observa o servidor, aprende as regras e faz denúncias aos Moderadores. Não atende clientes como Suporte de Dúvidas, não decide punições e não altera dados da loja.'
+  },
+  {
+    title: '🎫 TRILHA DE SUPORTE',
+    description:
+      '**🎫 Suporte de Dúvidas:** primeiro atendimento ao cliente. Responde perguntas comuns sobre compras, pagamentos, pedidos e funcionamento; assume a fila de dúvidas e encaminha casos complexos ao Suporte Geral.\n\n' +
+      '**🔎 Inspetor de Membros Dedicados:** é o próximo reconhecimento para membros dedicados do Suporte de Dúvidas. A pessoa pode e deve manter os dois cargos ao mesmo tempo: Suporte de Dúvidas + Inspetor de Membros Dedicados. Ajuda a revisar atendimentos e a orientar a equipe.\n\n' +
+      '**🎯 Suporte Geral:** recebe casos encaminhados, mantém a continuidade dos atendimentos e usa as ferramentas avançadas de fila, prioridade, notas internas e SLA.\n\n' +
+      '**Importante:** o Inspetor de Membros Dedicados não substitui nem remove o cargo Suporte de Dúvidas.'
+  },
+  {
+    title: '💻 FUNÇÕES ESPECIALIZADAS E APOIO',
+    description:
+      '**💻 Dev Geral:** cuida de código, integrações, manutenção e funcionamento técnico. O cargo não concede automaticamente autoridade sobre clientes, vendas, equipe ou punições.\n\n' +
+      '**🛡️ Equipe Staff:** função de apoio geral, sem autoridade superior automática.\n\n' +
+      '**Bots:** DAWN STORE e Loritta são contas automatizadas e não fazem parte da hierarquia de cargos humanos.'
+  },
+  {
+    title: '⏳ PRAZOS E CAMINHOS DE EVOLUÇÃO',
+    description: PROMOTION_PATH.map((step, index) =>
+      '**' + (index + 1) + '. ' + step.from + ' → ' + step.to + '**\n' +
+      (step.minimumDays === null ? 'Prazo: definido por avaliação da liderança. ' : 'Prazo mínimo de referência: **' + step.minimumDays + ' dias**. ') +
+      step.note
     ).join('\n\n') +
-      '\n\n**Limite importante:** esses cinco cargos são uma trilha de moderação do servidor, não de vendas nem de suporte ao cliente. Eles serão criados sem permissões administrativas ou de punição automáticas. A liderança deve liberar somente as permissões do Discord necessárias para cada nível.'
+      '\n\n**Os prazos são critérios de elegibilidade, não promoção automática.** A liderança confere atividade, conduta, qualidade e necessidade da equipe antes de alterar o cargo. Não se deve contar o período de forma retroativa sem registro confiável.'
   },
   {
-    title: '🔨 ATENDIMENTO, RECRUTAMENTO E ÁREAS ESPECIALIZADAS',
+    title: '📌 REGRAS DE CONDUTA E ESCALONAMENTO',
     description:
-      '**🔨 Moderadores (Ticket On):** cuidam dos tickets de pedidos e trocas, acompanham clientes, conferem etapas e seguem o processo de entrega. Não são a mesma coisa que os novos cargos de moderação do servidor.\n\n' +
-      '**🔰 Recruta (Vigilante):** observa, aprende os procedimentos, registra contexto e comunica ocorrências à supervisão. Não decide punições sozinho e não altera estoque ou preços.\n\n' +
-      '**🎯 Suporte Geral:** assume casos escalados, coordena a fila de dúvidas, trata situações complexas, controla prioridades e SLA e mantém notas internas.\n\n' +
-      '**🎫 Suporte de Dúvidas:** primeiro atendimento ao cliente; responde dúvidas comuns, assume tickets da fila de dúvidas e escala casos que exigem decisão superior.\n\n' +
-      '**💻 Dev Geral:** mantém código, integrações e funcionamento técnico. O cargo não concede automaticamente autoridade sobre clientes, equipe, vendas ou punições.'
-  },
-  {
-    title: '📌 PADRÃO DE CONDUTA E ESCALONAMENTO',
-    description:
-      '1. Recrutas observam e reportam ao Moderador Sênior ou à supervisão.\n' +
-      '2. Moderadores Sêniores encaminham ocorrências complexas ao Inspetor ou Coordenador.\n' +
-      '3. Inspetores revisam evidências e encaminham divergências ao Coordenador.\n' +
-      '4. Coordenadores acionam o Supervisor de Moderação.\n' +
-      '5. O Supervisor de Moderação leva casos graves ao Chefe de Moderação.\n' +
-      '6. Decisões que afetem a loja, pagamentos, cargos de liderança ou segurança geral são encaminhadas aos Supervisores principais.\n\n' +
-      'Não apague provas para esconder um erro. Não exponha prints privados em canais públicos. Em caso de dúvida, registre o contexto e peça revisão antes de agir.'
+      '1. Recruta (Vigilante) registra e encaminha denúncias aos Moderadores.\n' +
+      '2. Recruta (Mod) aprende procedimentos com o Supervisor dos Recrutas e escolhe uma das duas trilhas.\n' +
+      '3. Moderadores encaminham casos complexos ao Moderador Sênior ou Chefe de Moderação.\n' +
+      '4. Suporte de Dúvidas encaminha casos sensíveis ao Suporte Geral; Inspetores apoiam a revisão e orientação da equipe.\n' +
+      '5. Coordenadores e supervisores resolvem conflitos de prioridade e encaminham decisões que ultrapassem sua autoridade.\n\n' +
+      'Não exponha prints privados em canais públicos. Não apague provas para esconder erros. Registre contexto e peça revisão quando necessário.'
   }
 ]);
-
 const STAFF_COMMAND_GROUPS = Object.freeze([
   {
     title: '🧭 GESTÃO DA EQUIPE E DA HIERARQUIA',
