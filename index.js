@@ -322,7 +322,7 @@ const ROLE_ALIASES = {
   supervisorRecruits: ['supervisor dos recrutas', 'supervisor de recrutas'],
   dedicatedInspector: ['inspetor de membros dedicados'],
   modSenior: ['moderador senior'],
-  moderators: ['moderadores ticket on', 'moderador ticket on', 'moderadores'],
+  moderators: ['moderadores punidores', 'moderador punidor', 'moderadores ticket on', 'moderador ticket on', 'moderadores'],
   support: ['suporte de duvidas', 'suporte dúvidas', 'suporte duvidas'],
   recruitMod: ['recruta mod'],
   recruit: ['recruta vigilante', 'recruta'],
@@ -454,9 +454,10 @@ function rankOf(member) {
 }
 
 function isSalesStaff(member) {
+  // Moderadores (Punidores) não atendem pedidos; Moderador Sênior e liderança sim.
   return [
     'owner', 'dawn', 'head', 'coordinatorGeneral', 'coordinatorSupervisors',
-    'admin', 'supervisors', 'moderators'
+    'admin', 'supervisors', 'modSenior'
   ].some(key => {
     const role = findRole(member.guild, key);
     return role && member.roles.cache.has(role.id);
@@ -2348,14 +2349,7 @@ async function openOrder(interaction, info) {
     try {
       await guild.roles.fetch();
 
-      const staffRoles = rolesFor(guild, [
-        'owner',
-        'dawn',
-        'head',
-        'admin',
-        'supervisors',
-        'moderators'
-      ]);
+      const staffRoles = salesTicketRoles(guild);
 
       if (!staffRoles.length) {
         throw new Error('Cargos autorizados não encontrados.');
@@ -2422,7 +2416,7 @@ async function openOrder(interaction, info) {
 
       const pingRoles = rolesFor(
         guild,
-        ['supervisors', 'moderators']
+        ['supervisors', 'coordinatorGeneral', 'coordinatorSupervisors']
       ).map(r => r.id);
 
       const message = await channel.send({
@@ -3696,7 +3690,7 @@ const commands = [
     .addStringOption(o => o.setName('trilha').setDescription('Função que será atribuída').addChoices(
       { name: 'Recruta (Vigilante)', value: 'recruit' },
       { name: 'Recruta (Mod)', value: 'recruit_mod' },
-      { name: 'Moderadores (Ticket On)', value: 'moderator' },
+      { name: 'Moderadores (Punidores)', value: 'moderator' },
       { name: 'Moderador Sênior', value: 'mod_senior' },
       { name: 'Chefe de Moderação', value: 'mod_chief' },
       { name: 'Supervisor dos Recrutas', value: 'supervisor_recruits' },
@@ -3709,6 +3703,10 @@ const commands = [
   new SlashCommandBuilder()
     .setName('staff-cargos-configurar')
     .setDescription('Cria e organiza os cargos da hierarquia atualizada da equipe'),
+
+  new SlashCommandBuilder()
+    .setName('staff-permissoes-configurar')
+    .setDescription('Atualiza permissões dos punidores, tickets e análise de formulários'),
 
   new SlashCommandBuilder()
     .setName('manual-staff')
