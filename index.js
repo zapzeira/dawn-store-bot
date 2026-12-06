@@ -2537,7 +2537,7 @@ async function handleStoreCartSelect(interaction) {
   return await interaction.reply({ content: 'Seleção de carrinho inválida.', flags: MessageFlags.Ephemeral });
 }
 
-async function handleResenhaButton(interaction) {
+async function handleResenhaCommand(interaction) {
   await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const configuredChannel = data.settings?.communityChannelId
     ? await interaction.guild.channels.fetch(data.settings.communityChannelId).catch(() => null)
@@ -2553,13 +2553,6 @@ async function handleResenhaButton(interaction) {
   try {
     await destination.send({
       embeds: [embed('🎉 DAWN STORE | HORA DA RESENHA', prompt + '\n\nResponda aqui no chat e marque a galera para participar.')],
-      components: [new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('resenha:random')
-          .setLabel('Outra resenha')
-          .setEmoji('🎲')
-          .setStyle(ButtonStyle.Secondary)
-      )],
       allowedMentions: { parse: [] }
     });
     return await interaction.editReply('✅ Resenha publicada em ' + destination + '.');
@@ -2920,17 +2913,9 @@ function buildStorePanel() {
       }))
     ]);
 
-  const resenhaRow = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('resenha:random')
-      .setLabel('Puxar uma resenha')
-      .setEmoji('🎉')
-      .setStyle(ButtonStyle.Secondary)
-  );
-
   return {
     embeds: [panel],
-    components: [new ActionRowBuilder().addComponents(menu), resenhaRow]
+    components: [new ActionRowBuilder().addComponents(menu)]
   };
 }
 
@@ -4042,6 +4027,10 @@ const commands = [
     .addChannelOption(o => o.setName('canal').setDescription('Canal da comunidade').addChannelTypes(ChannelType.GuildText).setRequired(true)),
 
   new SlashCommandBuilder()
+    .setName('puxar-resenha')
+    .setDescription('Publica uma pergunta ou desafio aleatório no canal da comunidade'),
+
+  new SlashCommandBuilder()
     .setName('registro-geral')
     .setDescription('Mostra o painel completo de controle da loja'),
 
@@ -5085,11 +5074,6 @@ client.on(Events.InteractionCreate, async interaction => {
         (interaction.customId === 'store:cart:category' ||
          interaction.customId.startsWith('store:cart:fruit:'))) {
       return await handleStoreCartSelect(interaction);
-    }
-
-    // RESENHA DA COMUNIDADE
-    if (interaction.isButton() && interaction.customId === 'resenha:random') {
-      return await handleResenhaButton(interaction);
     }
 
     // ESCOLHA DA RARIDADE
@@ -6513,6 +6497,10 @@ client.on(Events.InteractionCreate, async interaction => {
       saveData();
       recordAudit(guild, 'community_channel_set', interaction.user.id, `Canal da comunidade configurado: #${channel.name}.`);
       return await interaction.reply({ content: `✅ Canal da comunidade definido: ${channel}. Use-o para sorteios, eventos e sugestões.`, flags: MessageFlags.Ephemeral });
+    }
+
+    if (command === 'puxar-resenha') {
+      return await handleResenhaCommand(interaction);
     }
 
     if (command === 'tema-loja') {
