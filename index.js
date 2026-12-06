@@ -2255,13 +2255,13 @@ function buildStoreCartEmbed(userId, cart, title = '🛒 DAWN STORE | SEU CARRIN
   const baseTotal = storeCartTotal(cart.items, fruitPrice);
   const customerPrice = loyaltyPriceFor(userId, baseTotal);
   const discountLine = customerPrice.discountPercent
-    ? '\\n🎖️ Clube DAWN: ' + customerPrice.discountPercent + '% OFF (economia de ' + money(customerPrice.discountAmount) + ')'
+    ? '\n🎖️ Clube DAWN: ' + customerPrice.discountPercent + '% OFF (economia de ' + money(customerPrice.discountAmount) + ')'
     : '';
   return embed(
     title,
-    lines.join('\\n') + '\\n\\n**Frutas no carrinho:** ' + cart.items.length + '/' + MAX_STORE_CART_ITEMS +
-    '\\n**Total:** ' + money(customerPrice.finalPrice ?? baseTotal) + discountLine +
-    '\\n\\nEscolha **Pegar mais uma fruta** para continuar ou **Ir para pagamento** para abrir seu ticket e receber a cobrança Pix.'
+    lines.join('\n') + '\n\n**Frutas no carrinho:** ' + cart.items.length + '/' + MAX_STORE_CART_ITEMS +
+    '\n**Total:** ' + money(customerPrice.finalPrice ?? baseTotal) + discountLine +
+    '\n\nEscolha **Pegar mais uma fruta** para continuar ou **Ir para pagamento** para abrir seu ticket e receber a cobrança Pix.'
   );
 }
 
@@ -2285,14 +2285,14 @@ function buildStoreCartActionRow(cart) {
 function buildStoreCartCategoryMenu(cart) {
   const options = Object.entries(FRUITS)
     .filter(([, group]) => group.fruits.some(fruit =>
-      !cart.items.includes(fruit) && availableAcrossAccounts(fruit) > 0
+      !cart.items.includes(fruit) && availableAcrossAccounts(fruit) > 0 && Number(fruitPrice(fruit)) > 0
     ))
     .map(([key, group]) => ({
       label: group.label,
       value: key,
       emoji: group.emoji,
       description: group.fruits.filter(fruit =>
-        !cart.items.includes(fruit) && availableAcrossAccounts(fruit) > 0
+        !cart.items.includes(fruit) && availableAcrossAccounts(fruit) > 0 && Number(fruitPrice(fruit)) > 0
       ).length + ' fruta(s) disponível(is)'
     }));
   if (!options.length) return null;
@@ -2306,7 +2306,7 @@ function buildStoreCartFruitMenu(groupKey, cart, userId) {
   const group = FRUITS[groupKey];
   if (!group) return null;
   const options = group.fruits
-    .filter(fruit => !cart.items.includes(fruit) && availableAcrossAccounts(fruit) > 0)
+    .filter(fruit => !cart.items.includes(fruit) && availableAcrossAccounts(fruit) > 0 && Number(fruitPrice(fruit)) > 0)
     .map(fruit => {
       const priced = loyaltyPriceFor(userId, fruitPrice(fruit));
       const priceText = priced.finalPrice === null
@@ -2332,20 +2332,22 @@ async function addFruitToStoreCart(interaction, fruit) {
   }
   if (availableAcrossAccounts(info.fruit) < 1) {
     return await interaction.update({
-      content: '😕 **' + info.fruit + '** está sem estoque. Escolha outra fruta disponível ou aguarde a reposição.',
+      content: '😕 **' + info.fruit + '** está sem estoque. Use o botão abaixo para receber um aviso de reposição.',
       embeds: [],
       components: [new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId('stock:watch:' + info.fruit)
           .setLabel('Avisar quando voltar')
           .setEmoji('🔔')
-          .setStyle(ButtonStyle.Secondary),
-        new ButtonBuilder()
-          .setCustomId('store:cart:show')
-          .setLabel('Voltar ao carrinho')
-          .setEmoji('🛒')
-          .setStyle(ButtonStyle.Primary)
+          .setStyle(ButtonStyle.Secondary)
       )]
+    });
+  }
+  if (!(Number(fruitPrice(info.fruit)) > 0)) {
+    return await interaction.update({
+      content: '⚠️ **' + info.fruit + '** está sem preço cadastrado no momento. Escolha outra fruta ou avise a equipe.',
+      embeds: [],
+      components: []
     });
   }
 
