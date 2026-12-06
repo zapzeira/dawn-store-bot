@@ -6212,7 +6212,7 @@ client.on(Events.InteractionCreate, async interaction => {
     // ESTOQUE
 
     if (command === 'estoque') {
-      if (!member || !isSalesStaff(member)) {
+      if (!member || !isOrderManager(member)) {
         return await interaction.reply({
           content: '⛔ Apenas a equipe de atendimento pode consultar o estoque.',
           flags: MessageFlags.Ephemeral
