@@ -126,17 +126,17 @@ const STAFF_MANUAL_SECTIONS = Object.freeze([
 const STAFF_COMMAND_GROUPS = Object.freeze([
   {
     title: '🧭 GESTÃO DA EQUIPE E DA HIERARQUIA',
-    access: 'Top 3 e Supervisores (Ticket On); Chefe e Supervisor de Moderação podem administrar apenas membros abaixo do próprio nível.',
+    access: 'Liderança principal, Coordenadores, Chefe de Moderação e Supervisor dos Recrutas, cada um limitado a membros e trilhas abaixo do próprio nível.',
     commands: ['hierarquia', 'staff-painel', 'staff-promover', 'staff-rebaixar', 'staff-demitir', 'staff-trilha', 'manual-staff']
   },
   {
     title: '🏗️ CRIAÇÃO DOS CINCO CARGOS NOVOS',
-    access: 'Somente Supervisor Admin e cargos acima.',
+    access: 'Supervisor Admin e cargos de autoridade acima dele.',
     commands: ['staff-cargos-configurar']
   },
   {
     title: '🛒 PEDIDOS E TROCAS',
-    access: 'Supervisores (Ticket On), Moderadores (Ticket On) e liderança, conforme a atribuição do ticket.',
+    access: 'Supervisores (Ticket On), Moderadores (Ticket On) e liderança; a disponibilidade depende de atribuição do pedido e de permissões específicas.',
     commands: ['estoque', 'pedidos', 'fila', 'chave-pix', 'fechar-ticket', 'evidencia-ticket']
   },
   {
@@ -160,7 +160,7 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
   },
   {
     title: '🎫 SUPORTE DE DÚVIDAS E SUPORTE GERAL',
-    access: 'Suporte de Dúvidas usa a fila básica; Suporte Geral e liderança têm os controles avançados indicados pelo bot.',
+    access: 'Suporte de Dúvidas e Inspetor de Membros Dedicados trabalham na fila de dúvidas; Suporte Geral e Coordenadores autorizados acessam a fila escalada e os controles avançados.',
     commands: [
       'suporte-assumir', 'suporte-escalar', 'suporte-resolver', 'suporte-reabrir',
       'suporte-fila', 'suporte-etiqueta', 'suporte-historico', 'suporte-transferir',
