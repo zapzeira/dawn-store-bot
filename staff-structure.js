@@ -183,7 +183,7 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
   },
   {
     title: '🎨 AJUSTES ESPECIAIS DE LOJA',
-    access: 'Supervisor Admin e cargos acima.',
+    access: 'Dono e Supervisores (Dawn, Head e Admin).',
     commands: ['tema-loja']
   },
   {
