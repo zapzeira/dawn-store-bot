@@ -189,7 +189,7 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
   {
     title: '🎉 COMUNIDADE E EVENTOS',
     access: 'Criação e encerramento de eventos e sorteios: Top 3 e Supervisores (Ticket On). Sugestões podem ser enviadas por qualquer membro.',
-    commands: ['sorteio-criar', 'sorteio-encerrar', 'evento-criar', 'evento-encerrar', 'sugestao']
+    commands: ['sorteio-criar', 'sorteio-encerrar', 'evento-criar', 'evento-encerrar', 'sugestao', 'puxar-resenha']
   },
   {
     title: '👥 COMANDOS DISPONÍVEIS AOS MEMBROS / CLIENTES',
