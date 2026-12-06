@@ -5034,12 +5034,14 @@ client.on(Events.InteractionCreate, async interaction => {
         return await interaction.editReply('❌ O cargo do bot precisa ficar acima de Recruta (Mod), Recruta (Vigilante) e do cargo de destino.');
       }
       try {
+        // Adiciona o novo cargo antes de remover a etapa anterior para não deixar
+        // o membro sem função caso o Discord recuse a remoção.
+        await actingMember.roles.add(destinationRole, 'DAWN STORE: trilha escolhida pelo Recruta (Mod)');
         const remove = [recruitModRole, recruitRole].filter(Boolean)
           .filter(role => actingMember.roles.cache.has(role.id));
         if (remove.length) {
           await actingMember.roles.remove(remove, 'DAWN STORE: escolha de trilha feita pelo próprio Recruta (Mod)');
         }
-        await actingMember.roles.add(destinationRole, 'DAWN STORE: trilha escolhida pelo Recruta (Mod)');
         const label = choice === 'moderators' ? 'Moderadores (Punidores)' : 'Suporte de Dúvidas';
         recordAudit(guild, 'recruit_path_self_selected', interaction.user.id,
           interaction.user.tag + ' escolheu a trilha ' + label + '.',
