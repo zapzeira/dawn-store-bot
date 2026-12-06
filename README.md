@@ -86,12 +86,33 @@ O bot gera QR Code Pix e código copia e cola com os dados configurados no `.env
 
 O canal público **🎄・dúvidas** funciona como entrada da central: o cliente consulta o painel e abre um ticket privado com formulário. Não é uma conversa pública de suporte. A categoria **💬 | SUPORTE** mantém os tickets separados dos pedidos de compra.
 
-### Trilhas independentes
+### Trilhas e hierarquia atualizadas
 
-- **Moderação:** Recruta → Moderador → Supervisores e cargos superiores.
-- **Suporte:** Suporte de Dúvidas → Suporte Geral (coordenação e casos complexos).
+A hierarquia publicada exibe os três cargos de supervisão principais e as funções da equipe, sem nomes individuais e sem exibir o cargo pessoal de proprietário. Os bots DAWN STORE e Loritta não aparecem como cargos humanos.
 
-A equipe de suporte não é promovida automaticamente para Moderador. A liderança escolhe a trilha com `/staff-trilha`, podendo definir Recruta, Moderador, Suporte de Dúvidas, Suporte Geral ou remover os cargos da trilha. Para mudar de Suporte de Dúvidas para Suporte Geral, a própria pessoa precisa primeiro usar `/suporte-pedir-geral`; a liderança pode avaliar com `/suporte-solicitacoes`, aprovar usando `/staff-trilha` ou recusar com `/suporte-recusar-geral`. A equipe de Suporte de Dúvidas não vê tickets que já foram escalados para Suporte Geral; a equipe geral e a liderança têm acesso.
+A trilha de moderação, abaixo de **Supervisores (Ticket On)** e acima de **Moderadores (Ticket On)**, passa a ter cinco níveis:
+
+1. **🏆 Chefe de Moderação** — lidera a área, define prioridades e revisa decisões graves.
+2. **🛡️ Supervisor de Moderação** — acompanha a equipe e revisa ocorrências.
+3. **⚖️ Coordenador de Moderação** — organiza escalas, tarefas e pendências.
+4. **🔎 Inspetor de Moderação** — confere evidências, reincidências e consistência das decisões.
+5. **⭐ Moderador Sênior** — atua nos casos cotidianos e orienta os moderadores novos.
+
+**Moderadores (Ticket On)** continuam focados nos tickets de pedidos e trocas; não são a mesma equipe dos novos cargos de moderação do servidor. **Recruta (Vigilante)** observa, aprende e encaminha ocorrências, sem decidir punições sozinho.
+
+**Suporte** continua sendo uma trilha independente: **Suporte de Dúvidas → Suporte Geral**. A equipe de suporte não é promovida automaticamente para Moderador. A liderança escolhe a função com `/staff-trilha`; a mudança para Suporte Geral exige solicitação voluntária por `/suporte-pedir-geral` e decisão da liderança. A equipe de Suporte de Dúvidas não vê tickets já escalados para Suporte Geral; a equipe geral e a liderança têm acesso.
+
+**Dev Geral** é uma função técnica independente e não recebe autoridade administrativa automaticamente.
+
+### Criar cargos e publicar o manual
+
+1. Atualize e reinicie o bot.
+2. Confira se o bot tem **Gerenciar Cargos** e se o cargo do bot está acima de **Supervisores (Ticket On)**.
+3. Execute `/staff-cargos-configurar`. O bot cria os cinco cargos, posiciona-os abaixo de Supervisores (Ticket On) e acima de Moderadores (Ticket On), e não concede permissões de administrador, banimento ou silenciamento automaticamente.
+4. Crie o canal privado para a equipe e execute `/manual-staff canal:#NOME-DO-CANAL`. O bot aplica as permissões privadas aos cargos oficiais e publica o manual em páginas, com responsabilidades e comandos.
+5. Para atribuir um desses cargos, use `/staff-trilha`. Chefe e Supervisor de Moderação só podem administrar membros abaixo do próprio nível; a trilha de suporte continua reservada à liderança principal.
+
+Os cinco cargos novos são uma estrutura de hierarquia. O bot ainda não tem comandos próprios de banimento ou silenciamento; as permissões nativas do Discord devem ser liberadas manualmente, no nível adequado, depois da criação.
 
 ### Ativação no Discord
 
@@ -104,6 +125,9 @@ A equipe de suporte não é promovida automaticamente para Moderador. A lideran�
 
 | Comando | Função |
 |---|---|
+| `/staff-cargos-configurar` | Cria e organiza os cinco cargos de moderação sem conceder permissões elevadas automaticamente |
+| `/manual-staff` | Publica o manual completo em um canal privado da equipe |
+| `/staff-trilha` | Define uma função de moderação ou suporte, respeitando os níveis de autoridade |
 | `/configurar-duvidas` | Define e protege o canal público |
 | `/duvidas-painel` | Publica ou atualiza o painel |
 | `/staff-trilha` | Define a trilha de cada funcionário |
