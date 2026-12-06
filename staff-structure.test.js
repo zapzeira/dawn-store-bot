@@ -84,3 +84,13 @@ test('every slash command group has unique names and lists the permission setup 
   assert.equal(new Set(all).size, all.length);
   assert.ok(all.includes('staff-permissoes-configurar'));
 });
+
+test('manual groups cover every registered slash command', () => {
+  const fs = require('node:fs');
+  const source = fs.readFileSync(require.resolve('./index.js'), 'utf8');
+  const names = [...source.matchAll(/new SlashCommandBuilder\(\)\s*\.setName\((['"])(.*?)\1\)/g)]
+    .map(match => match[2]);
+  const listed = STAFF_COMMAND_GROUPS.flatMap(group => group.commands);
+  const missing = names.filter(name => !listed.includes(name));
+  assert.deepEqual(missing, []);
+});
