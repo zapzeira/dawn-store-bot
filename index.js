@@ -1870,8 +1870,8 @@ function ticketOverwrites(guild, userId, staffRoles) {
 // =========================================================
 
 function isStaffManager(member) {
-  if (isOrderManager(member)) return true;
   if (!member || member.user?.bot) return false;
+  if (isOrderManager(member)) return true;
   return ['modChief', 'modSupervisor'].some(key => {
     const role = findRole(member.guild, key);
     return role && member.roles.cache.has(role.id);
@@ -3619,7 +3619,7 @@ const commands = [
     .setDescription('Escolhe a trilha independente de moderação ou suporte')
     .addUserOption(o => o.setName('membro').setDescription('Membro da equipe').setRequired(true))
     .addStringOption(o => o.setName('trilha').setDescription('Função que será atribuída').addChoices(
-      { name: 'Recruta (moderação)', value: 'recruit' },
+      { name: 'Recruta (Vigilante)', value: 'recruit' },
       { name: 'Moderador (ticket on)', value: 'moderator' },
       { name: 'Chefe de Moderação', value: 'mod_chief' },
       { name: 'Supervisor de Moderação', value: 'mod_supervisor' },
@@ -4930,8 +4930,9 @@ client.on(Events.InteractionCreate, async interaction => {
       }
       const channel = interaction.options.getChannel('canal') || interaction.channel;
       try {
+        await configureStaffOnlyChannel(guild, channel, 'manual oficial da equipe');
         const pages = await publishStaffManual(channel);
-        return await interaction.reply({ content: '✅ Manual publicado em ' + channel + ' (' + pages + ' páginas). Ele não contém nomes de membros nem o cargo pessoal de proprietário.', flags: MessageFlags.Ephemeral });
+        return await interaction.reply({ content: '✅ Manual publicado em ' + channel + ' (' + pages + ' páginas). O canal agora é privado para os cargos oficiais da equipe. O manual não contém nomes de membros nem o cargo pessoal de proprietário.', flags: MessageFlags.Ephemeral });
       } catch (error) {
         return await interaction.reply({ content: '❌ Não consegui publicar o manual: ' + String(error.message || error).slice(0, 300), flags: MessageFlags.Ephemeral });
       }
