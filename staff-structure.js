@@ -94,12 +94,17 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
   {
     title: '🧭 GESTÃO DA EQUIPE E DA HIERARQUIA',
     access: 'Top 3 e Supervisores (Ticket On); Chefe e Supervisor de Moderação podem administrar apenas membros abaixo do próprio nível.',
-    commands: ['hierarquia', 'staff-painel', 'staff-promover', 'staff-rebaixar', 'staff-demitir', 'staff-trilha', 'staff-cargos-configurar', 'manual-staff']
+    commands: ['hierarquia', 'staff-painel', 'staff-promover', 'staff-rebaixar', 'staff-demitir', 'staff-trilha', 'manual-staff']
+  },
+  {
+    title: '🏗️ CRIAÇÃO DOS CINCO CARGOS NOVOS',
+    access: 'Somente Supervisor Admin e cargos acima.',
+    commands: ['staff-cargos-configurar']
   },
   {
     title: '🛒 PEDIDOS E TROCAS',
     access: 'Supervisores (Ticket On), Moderadores (Ticket On) e liderança, conforme a atribuição do ticket.',
-    commands: ['pedidos', 'fila', 'chave-pix', 'fechar-ticket', 'evidencia-ticket']
+    commands: ['estoque', 'pedidos', 'fila', 'chave-pix', 'fechar-ticket', 'evidencia-ticket']
   },
   {
     title: '📦 ADMINISTRAÇÃO DA LOJA',
@@ -117,8 +122,7 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
       'ticket-painel', 'ticket-formulario', 'publicar-regras', 'configurar-logs',
       'configurar-desempenho', 'configurar-funcionamento', 'configurar-entregas',
       'status-canais', 'configurar-comunidade', 'configurar-estoque-novo',
-      'configurar-duvidas', 'duvidas-painel', 'tema-loja', 'auditoria',
-      'desempenho', 'registro-geral'
+      'configurar-duvidas', 'duvidas-painel'
     ]
   },
   {
@@ -129,8 +133,18 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
       'suporte-fila', 'suporte-etiqueta', 'suporte-historico', 'suporte-transferir',
       'suporte-nota', 'suporte-notas', 'suporte-prioridade', 'suporte-status',
       'suporte-sla', 'suporte-pedir-geral', 'suporte-solicitacoes',
-      'suporte-aprovar-geral', 'suporte-recusar-geral'
+      'suporte-aprovar-geral', 'suporte-recusar-geral', 'evidencia-ticket'
     ]
+  },
+  {
+    title: '📊 RELATÓRIOS E INDICADORES',
+    access: 'Consulta liberada a todos os membros pelo comportamento atual do bot; estes comandos não alteram dados.',
+    commands: ['auditoria', 'desempenho', 'registro-geral', 'historico-precos', 'cupons']
+  },
+  {
+    title: '🎨 AJUSTES ESPECIAIS DE LOJA',
+    access: 'Supervisor Admin e cargos acima.',
+    commands: ['tema-loja']
   },
   {
     title: '🎉 COMUNIDADE E EVENTOS',
@@ -141,7 +155,7 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
     title: '👥 COMANDOS DISPONÍVEIS AOS MEMBROS / CLIENTES',
     access: 'Comandos públicos de consulta e autoatendimento; não concedem cargo nem autoridade de staff.',
     commands: [
-      'ping', 'loja', 'estoque', 'status-loja', 'fidelidade', 'favorito-adicionar',
+      'ping', 'loja', 'status-loja', 'fidelidade', 'favorito-adicionar',
       'favorito-remover', 'favoritos', 'buscar-fruta', 'meus-pedidos', 'alerta-preco',
       'alertas-remover', 'meus-alertas', 'votar-reposicao', 'demanda-reposicao',
       'duvidas', 'historico-precos', 'cupons', 'cupom-aplicar'
