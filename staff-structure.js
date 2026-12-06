@@ -84,7 +84,7 @@ const STAFF_MANUAL_SECTIONS = Object.freeze([
       '**🏆 Chefe de Moderação:** lidera a moderação; revisa ocorrências graves, orienta a equipe e garante decisões coerentes. É um Moderador Sênior com responsabilidade de liderança.\n\n' +
       '**🧭 Supervisor dos Recrutas:** cuida especificamente dos Recrutas (Vigilante) e Recrutas (Mod), orienta o treinamento, recebe denúncias e avalia a prontidão para a escolha de trilha.\n\n' +
       '**⭐ Moderador Sênior:** cuida da fila de tickets de compra/troca. Tem acesso aos tickets, acompanha o andamento e ajuda a equipe a responder os clientes. Não recebe permissões de punição automaticamente.\n\n' +
-      '**🔨 Moderadores (Punidores):** cuidam da disciplina do servidor. Podem aplicar timeout, expulsão e gerenciar mensagens conforme as permissões liberadas; não têm acesso aos tickets de compra/troca por padrão. Casos graves e banimentos devem ser encaminhados à liderança.\n\n' +
+      '**🔨 Moderadores (Punidores):** cuidam da disciplina do servidor. Podem aplicar timeout, expulsão e gerenciamento de mensagens conforme as permissões liberadas; não têm acesso aos tickets de compra/troca por padrão. Casos graves e banimentos devem ser encaminhados à liderança.\n\n' +
       '**🔰 Recruta (Mod):** etapa de formação após Recruta (Vigilante). Depois de uma semana, pode escolher entre seguir na trilha de moderação (Moderadores/Punidores) ou na trilha de atendimento (Suporte de Dúvidas).\n\n' +
       '**🔰 Recruta (Vigilante):** nível inicial; observa o servidor, aprende as regras e encaminha denúncias aos Moderadores (Punidores). Não atende clientes como Suporte de Dúvidas, não decide punições e não altera dados da loja.'
   },
