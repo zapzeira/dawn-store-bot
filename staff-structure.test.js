@@ -45,7 +45,7 @@ test('public hierarchy follows the updated role names and omits bots and owner r
 test('manual explains the separate recruit branches and dual support-inspector role', () => {
   const sections = buildStaffManualSections([]);
   const rendered = sections.map(section => section.title + '\n' + section.description).join('\n');
-  assert.match(rendered, /escolhe entre a trilha de Moderadores ou Suporte de Dúvidas/);
+  assert.match(rendered, /pode escolher entre a trilha de Moderadores ou Suporte de Dúvidas/);
   assert.match(rendered, /mantém os dois cargos ao mesmo tempo/);
   assert.match(rendered, /37 dias/);
   assert.match(rendered, /7 dias/);
