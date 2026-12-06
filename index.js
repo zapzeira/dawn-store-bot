@@ -852,7 +852,7 @@ function buildOrderEmbed(order) {
   const stockItems = orderStockItems(order);
   const price = Number(order.price) > 0 ? Number(order.price) : fruitPrice(order.fruit);
   const fruitDisplay = stockItems.length > 1
-    ? `${order.fruit}\n${stockItems.map(item => `• ${item.fruit}`).join('\n')}`
+    ? stockItems.map(item => `• ${item.fruit}`).join('\n')
     : order.fruit;
   const accountDisplay = stockItems
     .map(item => `${item.fruit}: ${item.robloxUsername || robloxUsernameForAccount(item.account)}`)
@@ -2521,10 +2521,13 @@ async function openOrder(interaction, info) {
   const lock = `${interaction.guildId}:${interaction.user.id}`;
 
   if (creating.has(lock)) {
-    return await interaction.reply({
+    const response = {
       content: '⏳ Seu pedido já está sendo preparado.',
       flags: MessageFlags.Ephemeral
-    });
+    };
+    return interaction.deferred || interaction.replied
+      ? await interaction.followUp(response)
+      : await interaction.reply(response);
   }
 
   creating.add(lock);
@@ -2533,9 +2536,9 @@ async function openOrder(interaction, info) {
   let channel = null;
 
   try {
-    await interaction.deferReply({
-      flags: MessageFlags.Ephemeral
-    });
+    if (!interaction.deferred && !interaction.replied) {
+      await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    }
 
     const guild = interaction.guild;
     const user = interaction.user;
@@ -4965,6 +4968,21 @@ client.on(Events.InteractionCreate, async interaction => {
       });
     }
 
+    // CARRINHO DE ATÉ QUATRO FRUTAS
+    if (interaction.isButton() && interaction.customId.startsWith('store:cart:')) {
+      return await handleStoreCartButton(interaction);
+    }
+    if (interaction.isStringSelectMenu() &&
+        (interaction.customId === 'store:cart:category' ||
+         interaction.customId.startsWith('store:cart:fruit:'))) {
+      return await handleStoreCartSelect(interaction);
+    }
+
+    // RESENHA DA COMUNIDADE
+    if (interaction.isButton() && interaction.customId === 'resenha:random') {
+      return await handleResenhaButton(interaction);
+    }
+
     // ESCOLHA DA RARIDADE
 
     if (
@@ -5058,7 +5076,7 @@ client.on(Events.InteractionCreate, async interaction => {
         embeds: [
           embed(
             `${group.emoji} FRUTAS ${group.label.toUpperCase()}`,
-            'Escolha a fruta desejada. O ticket só será criado depois da verificação do estoque.'
+            'Escolha a primeira fruta. Depois você poderá adicionar até quatro frutas no mesmo pedido.'
           )
         ],
         components: [
@@ -5073,14 +5091,14 @@ client.on(Events.InteractionCreate, async interaction => {
       if (!customerFavoriteList(interaction.user.id).includes(fruit)) {
         return await interaction.reply({ content: "Essa fruta não está mais nos seus favoritos.", flags: MessageFlags.Ephemeral });
       }
-      return await openOrder(interaction, fruitInfo(fruit));
+      return await addFruitToStoreCart(interaction, fruit);
     }
 
     if (interaction.isStringSelectMenu() && interaction.customId === "store:search-fruit") {
       const fruit = interaction.values[0];
       const info = fruitInfo(fruit);
       if (!info) return await interaction.reply({ content: "Fruta não encontrada no catálogo.", flags: MessageFlags.Ephemeral });
-      return await openOrder(interaction, info);
+      return await addFruitToStoreCart(interaction, fruit);
     }
 
     // ESCOLHA DE UM COMBO
@@ -5113,7 +5131,7 @@ client.on(Events.InteractionCreate, async interaction => {
         });
       }
 
-      return await openOrder(interaction, fruitInfo(fruit));
+      return await addFruitToStoreCart(interaction, fruit);
     }
 
     // MENU DE COBRANÇA PIX
