@@ -482,9 +482,10 @@ function isSalesStaff(member) {
 }
 
 function isOrderManager(member) {
+  // Administração da loja fica restrita ao dono e à direção operacional.
+  // Supervisores e Coordenadores de tickets atendem pedidos, mas não alteram a loja.
   return [
-    'owner', 'dawn', 'head', 'coordinatorGeneral', 'coordinatorSupervisors',
-    'admin', 'supervisors'
+    'owner', 'dawn', 'head', 'admin'
   ].some(key => {
     const role = findRole(member.guild, key);
     return role && member.roles.cache.has(role.id);
@@ -493,15 +494,19 @@ function isOrderManager(member) {
 
 // O painel de controle total é restrito a Supervisor Admin e níveis acima.
 function isAdminOrAbove(member) {
-  return Boolean(member && rankOf(member) <= STAFF_ORDER.indexOf('admin'));
+  if (!member || member.user?.bot) return false;
+  return member.id === member.guild.ownerId ||
+    ['owner', 'dawn', 'head', 'admin'].some(key => {
+      const role = findRole(member.guild, key);
+      return role && member.roles.cache.has(role.id);
+    });
 }
 
 function isSupportStaff(member) {
   if (!member || member.user?.bot) return false;
   if (member.id === member.guild.ownerId) return true;
   return [
-    'owner', 'dawn', 'head', 'coordinatorGeneral', 'coordinatorSupervisors',
-    'admin', 'supervisors', 'supportGeneral', 'support', 'dedicatedInspector'
+    'owner', 'dawn', 'head', 'admin', 'supportGeneral', 'support', 'dedicatedInspector'
   ].some(key => {
     const role = findRole(member.guild, key);
     return role && member.roles.cache.has(role.id);
@@ -512,8 +517,7 @@ function isSupportGeneral(member) {
   if (!member || member.user?.bot) return false;
   if (member.id === member.guild.ownerId) return true;
   return [
-    'owner', 'dawn', 'head', 'coordinatorGeneral', 'coordinatorSupervisors',
-    'admin', 'supervisors', 'supportGeneral'
+    'owner', 'dawn', 'head', 'admin', 'supportGeneral'
   ].some(key => {
     const role = findRole(member.guild, key);
     return role && member.roles.cache.has(role.id);
@@ -1281,13 +1285,12 @@ async function configurePublicReadOnlyChannel(guild, channel, purpose = 'auditor
 
 const SUPPORT_CATEGORY = '💬 | SUPORTE';
 const SUPPORT_ROLE_KEYS = [
-  'support', 'dedicatedInspector', 'supportGeneral', 'coordinatorGeneral',
-  'coordinatorSupervisors', 'supervisors', 'admin', 'head', 'dawn', 'owner'
+  'support', 'dedicatedInspector', 'supportGeneral', 'admin', 'head', 'dawn', 'owner'
 ];
 
 function supportTicketRoleKeys(ticket) {
   return ticket.queue === 'geral'
-    ? ['supportGeneral', 'coordinatorGeneral', 'coordinatorSupervisors', 'supervisors', 'admin', 'head', 'dawn', 'owner']
+    ? ['supportGeneral', 'admin', 'head', 'dawn', 'owner']
     : SUPPORT_ROLE_KEYS;
 }
 
@@ -1966,7 +1969,7 @@ function ticketOverwrites(guild, userId, staffRoles) {
 function isStaffManager(member) {
   if (!member || member.user?.bot) return false;
   if (isOrderManager(member)) return true;
-  return ['modChief', 'supervisorRecruits'].some(key => {
+  return ['coordinatorGeneral', 'coordinatorSupervisors', 'modChief', 'supervisorRecruits'].some(key => {
     const role = findRole(member.guild, key);
     return role && member.roles.cache.has(role.id);
   });
