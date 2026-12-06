@@ -137,7 +137,7 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
   {
     title: '🛒 PEDIDOS E TROCAS',
     access: 'Supervisores (Ticket On), Moderadores (Ticket On) e liderança; a disponibilidade depende de atribuição do pedido e de permissões específicas.',
-    commands: ['estoque', 'pedidos', 'fila', 'chave-pix', 'fechar-ticket', 'evidencia-ticket']
+    commands: ['estoque', 'pedidos', 'fila', 'chave-pix', 'fechar-ticket']
   },
   {
     title: '📦 ADMINISTRAÇÃO DA LOJA',
@@ -166,8 +166,13 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
       'suporte-fila', 'suporte-etiqueta', 'suporte-historico', 'suporte-transferir',
       'suporte-nota', 'suporte-notas', 'suporte-prioridade', 'suporte-status',
       'suporte-sla', 'suporte-pedir-geral', 'suporte-solicitacoes',
-      'suporte-aprovar-geral', 'suporte-recusar-geral', 'evidencia-ticket'
+      'suporte-aprovar-geral', 'suporte-recusar-geral'
     ]
+  },
+  {
+    title: '🔐 EVIDÊNCIAS E AUDITORIA DE TICKETS',
+    access: 'Equipe autorizada de vendas para tickets de compra/troca e equipe autorizada de suporte para tickets de dúvida; o conteúdo é disponibilizado em resposta privada.',
+    commands: ['evidencia-ticket']
   },
   {
     title: '📊 RELATÓRIOS E INDICADORES',
@@ -191,7 +196,7 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
       'ping', 'loja', 'status-loja', 'fidelidade', 'favorito-adicionar',
       'favorito-remover', 'favoritos', 'buscar-fruta', 'meus-pedidos', 'alerta-preco',
       'alertas-remover', 'meus-alertas', 'votar-reposicao', 'demanda-reposicao',
-      'duvidas', 'historico-precos', 'cupons', 'cupom-aplicar'
+      'duvidas', 'cupom-aplicar'
     ]
   }
 ]);
@@ -215,6 +220,7 @@ function buildStaffManualSections(commandDefinitions = []) {
 
 module.exports = {
   MODERATION_ROLE_DEFINITIONS,
+  PROMOTION_PATH,
   HIERARCHY_GROUPS,
   STAFF_COMMAND_GROUPS,
   STAFF_MANUAL_SECTIONS,
