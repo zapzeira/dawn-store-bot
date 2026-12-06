@@ -36,7 +36,7 @@ const MODERATION_ROLE_DEFINITIONS = Object.freeze([
 const PROMOTION_PATH = Object.freeze([
   { from: '🔰 Recruta (Vigilante)', to: '🔰 Recruta (Mod)', minimumDays: 7, note: 'Depois da etapa inicial, o membro escolhe a trilha de suporte ou moderação.' },
   { from: '🔰 Recruta (Mod)', to: '🔨 Moderadores (Ticket On) ou 🎫 Suporte de Dúvidas', minimumDays: null, note: 'Escolha de trilha após avaliação do período de formação.' },
-  { from: '🔨 Moderadores (Ticket On)', to: '⭐ Moderador Sênior', minimumDays: 30, note: 'Um mês na função de Moderador.' },
+  { from: '🔨 Moderadores (Punidores)', to: '⭐ Moderador Sênior', minimumDays: 30, note: 'Um mês na função de Moderador/Punidor; o Moderador Sênior passa a atender tickets.' },
   { from: '⭐ Moderador Sênior', to: '🏆 Chefe de Moderação', minimumDays: 37, note: 'Um mês e uma semana como Moderador Sênior.' },
   { from: '🎫 Suporte de Dúvidas', to: '🔎 Inspetor de Membros Dedicados', minimumDays: null, note: 'Reconhecimento por dedicação; mantém os dois cargos simultaneamente.' }
 ]);
@@ -53,7 +53,7 @@ const HIERARCHY_GROUPS = Object.freeze([
   ...MODERATION_ROLE_DEFINITIONS.slice(0, 2).map(role => ({ key: role.key, label: role.name })),
   { key: 'dedicatedInspector', label: '🔎 Inspetor de Membros Dedicados' },
   { key: 'modSenior', label: '⭐ Moderador Sênior' },
-  { key: 'moderators', label: '🔨 Moderadores (Ticket On)' },
+  { key: 'moderators', label: '🔨 Moderadores (Punidores)' },
   { key: 'support', label: '🎫 Suporte de Dúvidas' },
   { key: 'recruitMod', label: '🔰 Recruta (Mod)' },
   { key: 'recruit', label: '🔰 Recruta (Vigilante)' },
@@ -70,37 +70,38 @@ const STAFF_MANUAL_SECTIONS = Object.freeze([
   {
     title: '🏅 COORDENAÇÃO E LIDERANÇA',
     description:
-      '**🥇 Supervisor (Dawn):** topo da liderança de supervisão; define prioridades gerais, arbitra conflitos entre áreas e acompanha resultados.\n\n' +
-      '**🥈 Supervisor (Head):** coordena as lideranças, acompanha processos e recebe escalonamentos de várias áreas.\n\n' +
-      '**🎁 Coordenador Geral:** integra as áreas, acompanha os coordenadores e ajuda a manter os processos do servidor alinhados.\n\n' +
-      '**🎯 Suporte Geral:** coordena a área de atendimento, assume casos escalados, acompanha prioridade e SLA e revisa situações complexas.\n\n' +
-      '**⚖️ Coordenador de Supervisores:** acompanha os supervisores, distribui responsabilidades e garante que os responsáveis das áreas cumpram seus processos.\n\n' +
+      '**🥇 Supervisor (Dawn):** Diretor da DAWN STORE. É o nível mais alto da liderança do servidor; define o rumo geral, toma as decisões finais e acompanha todas as áreas.\n\n' +
+      '**🥈 Supervisor (Head):** Subdiretor e braço direito do Diretor. Coordena as lideranças, acompanha a execução das decisões e substitui/apoia a direção quando necessário.\n\n' +
+      '**🎁 Coordenador Geral:** coordena toda a STAFF; acompanha todas as áreas, organiza a comunicação entre equipes e cobra o andamento das responsabilidades.\n\n' +
+      '**🎯 Suporte Geral:** lidera o atendimento de dúvidas escaladas, assume casos complexos e acompanha prioridade e SLA.\n\n' +
+      '**⚖️ Coordenador de Supervisores:** organiza o trabalho dos supervisores, distribui responsabilidades e acompanha a prioridade dos tickets.\n\n' +
       '**🥉 Supervisor (Admin):** administra a operação da loja e do bot: canais, inventário, preços, cupons, relatórios e configurações.\n\n' +
-      '**🏅 Supervisores (Ticket On):** lideram pedidos e trocas, acompanham a fila, orientam os atendentes e resolvem problemas da operação de tickets.'
+      '**🏅 Supervisores (Ticket On):** têm acesso aos tickets de compra/troca e devem priorizar o atendimento, assumindo os tickets sem primeira resposta o mais rápido possível. Use o comando /fila para acompanhar a espera e registre a primeira resposta dentro do ticket.'
   },
   {
     title: '🛡️ TRILHA DE MODERAÇÃO',
     description:
       '**🏆 Chefe de Moderação:** lidera a moderação; revisa ocorrências graves, orienta a equipe e garante decisões coerentes. É um Moderador Sênior com responsabilidade de liderança.\n\n' +
       '**🧭 Supervisor dos Recrutas:** cuida especificamente dos Recrutas (Vigilante) e Recrutas (Mod), orienta o treinamento, recebe denúncias e avalia a prontidão para a escolha de trilha.\n\n' +
-      '**⭐ Moderador Sênior:** referência da moderação cotidiana; orienta Moderadores e encaminha casos graves ao Chefe.\n\n' +
-      '**🔨 Moderadores (Ticket On):** fazem a moderação da comunidade e o trabalho designado nessa trilha. Não confundir com o cargo de atendimento de vendas, salvo quando o membro também receber esse outro cargo.\n\n' +
-      '**🔰 Recruta (Mod):** etapa de formação após Recruta (Vigilante). Depois de uma semana, o membro pode escolher entre a trilha de Moderadores ou Suporte de Dúvidas.\n\n' +
-      '**🔰 Recruta (Vigilante):** nível inicial; observa o servidor, aprende as regras e faz denúncias aos Moderadores. Não atende clientes como Suporte de Dúvidas, não decide punições e não altera dados da loja.'
+      '**⭐ Moderador Sênior:** cuida da fila de tickets de compra/troca. Tem acesso aos tickets, acompanha o andamento e ajuda a equipe a responder os clientes. Não recebe permissões de punição automaticamente.\n\n' +
+      '**🔨 Moderadores (Punidores):** cuidam da disciplina do servidor. Podem aplicar timeout, expulsão e gerenciar mensagens conforme as permissões liberadas; não têm acesso aos tickets de compra/troca por padrão. Casos graves e banimentos devem ser encaminhados à liderança.\n\n' +
+      '**🔰 Recruta (Mod):** etapa de formação após Recruta (Vigilante). Depois de uma semana, pode escolher entre seguir na trilha de moderação (Moderadores/Punidores) ou na trilha de atendimento (Suporte de Dúvidas).\n\n' +
+      '**🔰 Recruta (Vigilante):** nível inicial; observa o servidor, aprende as regras e encaminha denúncias aos Moderadores (Punidores). Não atende clientes como Suporte de Dúvidas, não decide punições e não altera dados da loja.'
   },
   {
     title: '🎫 TRILHA DE SUPORTE',
     description:
       '**🎫 Suporte de Dúvidas:** primeiro atendimento ao cliente. Responde perguntas comuns sobre compras, pagamentos, pedidos e funcionamento; assume a fila de dúvidas e encaminha casos complexos ao Suporte Geral.\n\n' +
-      '**🔎 Inspetor de Membros Dedicados:** é o próximo reconhecimento para membros dedicados do Suporte de Dúvidas. A pessoa pode e deve manter os dois cargos ao mesmo tempo: Suporte de Dúvidas + Inspetor de Membros Dedicados. Ajuda a revisar atendimentos e a orientar a equipe.\n\n' +
+      '**🔎 Inspetor de Membros Dedicados:** é um reconhecimento para quem demonstra dedicação no Suporte de Dúvidas. A pessoa mantém os dois cargos ao mesmo tempo e ganha acesso ao canal privado **análise-formulários** para ajudar a revisar candidaturas e dedicação dos membros.\n\n' +
       '**🎯 Suporte Geral:** recebe casos encaminhados, mantém a continuidade dos atendimentos e usa as ferramentas avançadas de fila, prioridade, notas internas e SLA.\n\n' +
-      '**Importante:** o Inspetor de Membros Dedicados não substitui nem remove o cargo Suporte de Dúvidas.'
+      '**Importante:** o Inspetor não substitui nem remove o cargo Suporte de Dúvidas. Ele não dá acesso aos tickets de compra/troca.'
   },
   {
     title: '💻 FUNÇÕES ESPECIALIZADAS E APOIO',
     description:
-      '**💻 Dev Geral:** cuida de código, integrações, manutenção e funcionamento técnico. O cargo não concede automaticamente autoridade sobre clientes, vendas, equipe ou punições.\n\n' +
-      '**🛡️ Equipe Staff:** função de apoio geral, sem autoridade superior automática.\n\n' +
+      '**💻 Dev Geral:** função técnica de confiança. Mantém código, integrações, automações e funcionamento dos bots. O cargo exige conhecimento técnico e confiança; não deve ser atribuído apenas por atividade no servidor.\n\n' +
+      '**🛡️ Equipe Staff:** apoio geral sem autoridade superior automática.\n\n' +
+      '**Chefe de Moderação:** acompanha a qualidade e dedicação dos Moderadores Sêniores, revisa a atividade da área e orienta correções.\n\n' +
       '**Bots:** DAWN STORE e Loritta são contas automatizadas e não fazem parte da hierarquia de cargos humanos.'
   },
   {
@@ -115,11 +116,12 @@ const STAFF_MANUAL_SECTIONS = Object.freeze([
   {
     title: '📌 REGRAS DE CONDUTA E ESCALONAMENTO',
     description:
-      '1. Recruta (Vigilante) registra e encaminha denúncias aos Moderadores.\n' +
-      '2. Recruta (Mod) aprende procedimentos com o Supervisor dos Recrutas e escolhe uma das duas trilhas.\n' +
-      '3. Moderadores encaminham casos complexos ao Moderador Sênior ou Chefe de Moderação.\n' +
-      '4. Suporte de Dúvidas encaminha casos sensíveis ao Suporte Geral; Inspetores apoiam a revisão e orientação da equipe.\n' +
-      '5. Coordenadores e supervisores resolvem conflitos de prioridade e encaminham decisões que ultrapassem sua autoridade.\n\n' +
+      '1. Recruta (Vigilante) registra e encaminha denúncias aos Moderadores (Punidores).\n' +
+      '2. Recruta (Mod) aprende com o Supervisor dos Recrutas e escolhe entre moderação ou suporte.\n' +
+      '3. Moderadores (Punidores) cuidam de advertências, timeouts, expulsões e mensagens, conforme o acesso liberado.\n' +
+      '4. Moderadores Sêniores, Coordenadores e Supervisores cuidam dos tickets de compra/troca; os tickets sem primeira resposta devem ser priorizados.\n' +
+      '5. Suporte de Dúvidas atende os tickets de dúvida; o Inspetor de Membros Dedicados também ajuda a revisar candidaturas no canal análise-formulários.\n' +
+      '6. O Chefe de Moderação acompanha a dedicação dos Moderadores Sêniores e encaminha decisões graves à liderança.\n\n' +
       'Não exponha prints privados em canais públicos. Não apague provas para esconder erros. Registre contexto e peça revisão quando necessário.'
   }
 ]);
@@ -130,13 +132,13 @@ const STAFF_COMMAND_GROUPS = Object.freeze([
     commands: ['hierarquia', 'staff-painel', 'staff-promover', 'staff-rebaixar', 'staff-demitir', 'staff-trilha', 'manual-staff']
   },
   {
-    title: '🏗️ CRIAÇÃO DOS CINCO CARGOS NOVOS',
-    access: 'Supervisor Admin e cargos de autoridade acima dele.',
-    commands: ['staff-cargos-configurar']
+    title: '🏗️ CONFIGURAÇÃO DE PERMISSÕES DA STAFF',
+    access: 'Somente Supervisor Admin e liderança acima dele.',
+    commands: ['staff-cargos-configurar', 'staff-permissoes-configurar']
   },
   {
     title: '🛒 PEDIDOS E TROCAS',
-    access: 'Supervisores (Ticket On), Moderadores (Ticket On) e liderança; a disponibilidade depende de atribuição do pedido e de permissões específicas.',
+    access: 'Moderador Sênior, Coordenadores e Supervisores autorizados. Moderadores (Punidores) não recebem acesso aos tickets de venda.',
     commands: ['estoque', 'pedidos', 'fila', 'chave-pix', 'fechar-ticket']
   },
   {
