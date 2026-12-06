@@ -313,34 +313,41 @@ const ROLE_ALIASES = {
   owner: ['dawnnight owner'],
   dawn: ['supervisor dawn'],
   head: ['supervisor head'],
+  coordinatorGeneral: ['coordenador geral'],
+  coordinatorSupervisors: ['coordenador de supervisores', 'coordenador de supervisor'],
+  supportGeneral: ['suporte geral'],
   admin: ['supervisor admin'],
   supervisors: ['supervisores ticket on', 'supervisor ticket on'],
   modChief: ['chefe de moderacao'],
-  modSupervisor: ['supervisor de moderacao'],
-  modCoordinator: ['coordenador de moderacao'],
-  modInspector: ['inspetor de moderacao'],
+  supervisorRecruits: ['supervisor dos recrutas', 'supervisor de recrutas'],
+  dedicatedInspector: ['inspetor de membros dedicados'],
   modSenior: ['moderador senior'],
-  moderators: ['moderadores ticket on', 'moderador ticket on'],
+  moderators: ['moderadores ticket on', 'moderador ticket on', 'moderadores'],
   support: ['suporte de duvidas', 'suporte dúvidas', 'suporte duvidas'],
-  supportGeneral: ['suporte geral'],
+  recruitMod: ['recruta mod'],
   recruit: ['recruta vigilante', 'recruta'],
   team: ['equipe staff'],
   developer: ['dev geral']
 };
 
-// Ordem operacional: os cinco novos níveis ficam abaixo de Supervisores (Ticket On)
-// e acima de Moderadores (Ticket On). Suporte continua sendo uma trilha separada.
+// Ordem de autoridade para comparações e atribuição de cargos.
+// As trilhas de Suporte e Moderação têm etapas diferentes; Inspetor pode acumular
+// com Suporte de Dúvidas, sem remover o cargo original.
 const STAFF_ORDER = [
   'dawn',
   'head',
+  'coordinatorGeneral',
+  'supportGeneral',
+  'coordinatorSupervisors',
   'admin',
   'supervisors',
   'modChief',
-  'modSupervisor',
-  'modCoordinator',
-  'modInspector',
+  'supervisorRecruits',
+  'dedicatedInspector',
   'modSenior',
   'moderators',
+  'support',
+  'recruitMod',
   'recruit',
   'team'
 ];
@@ -448,7 +455,8 @@ function rankOf(member) {
 
 function isSalesStaff(member) {
   return [
-    'owner', 'dawn', 'head', 'admin', 'supervisors', 'moderators'
+    'owner', 'dawn', 'head', 'coordinatorGeneral', 'coordinatorSupervisors',
+    'admin', 'supervisors', 'moderators'
   ].some(key => {
     const role = findRole(member.guild, key);
     return role && member.roles.cache.has(role.id);
@@ -457,7 +465,8 @@ function isSalesStaff(member) {
 
 function isOrderManager(member) {
   return [
-    'owner', 'dawn', 'head', 'admin', 'supervisors'
+    'owner', 'dawn', 'head', 'coordinatorGeneral', 'coordinatorSupervisors',
+    'admin', 'supervisors'
   ].some(key => {
     const role = findRole(member.guild, key);
     return role && member.roles.cache.has(role.id);
@@ -472,7 +481,10 @@ function isAdminOrAbove(member) {
 function isSupportStaff(member) {
   if (!member || member.user?.bot) return false;
   if (member.id === member.guild.ownerId) return true;
-  return ['owner', 'dawn', 'head', 'admin', 'supervisors', 'supportGeneral', 'support'].some(key => {
+  return [
+    'owner', 'dawn', 'head', 'coordinatorGeneral', 'coordinatorSupervisors',
+    'admin', 'supervisors', 'supportGeneral', 'support', 'dedicatedInspector'
+  ].some(key => {
     const role = findRole(member.guild, key);
     return role && member.roles.cache.has(role.id);
   });
@@ -481,7 +493,10 @@ function isSupportStaff(member) {
 function isSupportGeneral(member) {
   if (!member || member.user?.bot) return false;
   if (member.id === member.guild.ownerId) return true;
-  return ['owner', 'dawn', 'head', 'admin', 'supervisors', 'supportGeneral'].some(key => {
+  return [
+    'owner', 'dawn', 'head', 'coordinatorGeneral', 'coordinatorSupervisors',
+    'admin', 'supervisors', 'supportGeneral'
+  ].some(key => {
     const role = findRole(member.guild, key);
     return role && member.roles.cache.has(role.id);
   });
@@ -1247,11 +1262,14 @@ async function configurePublicReadOnlyChannel(guild, channel, purpose = 'auditor
 
 
 const SUPPORT_CATEGORY = '💬 | SUPORTE';
-const SUPPORT_ROLE_KEYS = ['support', 'supportGeneral', 'supervisors', 'admin', 'head', 'dawn', 'owner'];
+const SUPPORT_ROLE_KEYS = [
+  'support', 'dedicatedInspector', 'supportGeneral', 'coordinatorGeneral',
+  'coordinatorSupervisors', 'supervisors', 'admin', 'head', 'dawn', 'owner'
+];
 
 function supportTicketRoleKeys(ticket) {
   return ticket.queue === 'geral'
-    ? ['supportGeneral', 'supervisors', 'admin', 'head', 'dawn', 'owner']
+    ? ['supportGeneral', 'coordinatorGeneral', 'coordinatorSupervisors', 'supervisors', 'admin', 'head', 'dawn', 'owner']
     : SUPPORT_ROLE_KEYS;
 }
 
@@ -1259,7 +1277,7 @@ async function applySupportTicketPermissions(guild, channel, ticket) {
   await guild.roles.fetch().catch(() => {});
   const allowedKeys = supportTicketRoleKeys(ticket);
   const roleEntries = [];
-  for (const key of ['support', 'supportGeneral', 'supervisors', 'admin', 'head', 'dawn', 'owner']) {
+  for (const key of ['support', 'dedicatedInspector', 'supportGeneral', 'coordinatorGeneral', 'coordinatorSupervisors', 'supervisors', 'admin', 'head', 'dawn', 'owner']) {
     const role = findRole(guild, key);
     if (!role) continue;
     const allowed = allowedKeys.includes(key);
@@ -1506,58 +1524,95 @@ async function handleSupportButton(interaction) {
 }
 
 async function changeStaffTrack(actor, target, track) {
-  const supportTrack = ['support_doubts', 'support_general'].includes(track);
-  if (!isStaffManager(actor) || (supportTrack && !isOrderManager(actor))) {
-    return { ok: false, message: '⛔ Esta trilha só pode ser definida pela liderança autorizada.' };
+  const supportTrack = ['support_doubts', 'support_general', 'dedicated_inspector'].includes(track);
+  if (!isStaffManager(actor) || (supportTrack && !isSupportGeneral(actor))) {
+    return { ok: false, message: '⛔ Esta trilha só pode ser definida pela liderança ou responsável autorizado da área.' };
   }
   if (target.id === target.guild.ownerId || target.id === actor.id || rankOf(target) <= rankOf(actor)) {
     return { ok: false, message: '⛔ Você só pode alterar a trilha de membros abaixo do seu próprio nível.' };
   }
+
   const destinations = {
     recruit: 'recruit',
+    recruit_mod: 'recruitMod',
     moderator: 'moderators',
-    mod_chief: 'modChief',
-    mod_supervisor: 'modSupervisor',
-    mod_coordinator: 'modCoordinator',
-    mod_inspector: 'modInspector',
     mod_senior: 'modSenior',
+    mod_chief: 'modChief',
+    supervisor_recruits: 'supervisorRecruits',
     support_doubts: 'support',
+    dedicated_inspector: 'dedicatedInspector',
     support_general: 'supportGeneral'
   };
   const destinationKey = destinations[track] || null;
   const destinationRole = destinationKey ? findRole(target.guild, destinationKey) : null;
-  const targetHasSupportRole = ['support', 'supportGeneral'].some(key => {
+  const has = key => {
     const role = findRole(target.guild, key);
-    return role && target.roles.cache.has(role.id);
-  });
-  if (targetHasSupportRole && !isOrderManager(actor)) {
-    return { ok: false, message: '⛔ Somente a liderança principal pode alterar a trilha independente de suporte.' };
+    return Boolean(role && target.roles.cache.has(role.id));
+  };
+
+  const prerequisites = {
+    recruit_mod: { key: 'recruit', label: 'Recruta (Vigilante)' },
+    moderator: { key: 'recruitMod', label: 'Recruta (Mod)' },
+    support_doubts: { key: 'recruitMod', label: 'Recruta (Mod)' },
+    mod_senior: { key: 'moderators', label: 'Moderadores (Ticket On)' },
+    mod_chief: { key: 'modSenior', label: 'Moderador Sênior' },
+    dedicated_inspector: { key: 'support', label: 'Suporte de Dúvidas' }
+  };
+  const prerequisite = prerequisites[track];
+  if (prerequisite && !has(prerequisite.key)) {
+    return { ok: false, message: '⛔ Para receber esta função, o membro precisa estar em **' + prerequisite.label + '**.' };
   }
+
   if (track === 'support_general') {
-    const supportRole = findRole(target.guild, 'support');
     const pendingRequest = listSupportGeneralRequests(data).find(item => item.userId === target.id);
-    if (!supportRole || !target.roles.cache.has(supportRole.id) || !pendingRequest) {
+    if (!has('support') || !pendingRequest) {
       return { ok: false, message: 'ℹ️ Para entrar no Suporte Geral, a pessoa precisa estar no Suporte de Dúvidas e ter enviado /suporte-pedir-geral voluntariamente.' };
     }
   }
-  if (destinationKey && !destinationRole) return { ok: false, message: '❌ Não encontrei o cargo de destino. Execute /staff-cargos-configurar e confira os nomes dos cargos.' };
+  if (destinationKey && !destinationRole) {
+    return { ok: false, message: '❌ Não encontrei o cargo de destino. Confira o nome exato dos cargos no servidor.' };
+  }
   const destinationRank = destinationKey ? STAFF_ORDER.indexOf(destinationKey) : -1;
   if (destinationRank >= 0 && destinationRank <= rankOf(actor)) {
     return { ok: false, message: '⛔ Você não pode atribuir um cargo igual ou superior ao seu nível.' };
   }
-  const keys = [...new Set([...STAFF_ORDER, 'support', 'supportGeneral'])];
-  const allRoles = keys.map(key => findRole(target.guild, key)).filter(Boolean);
-  if (allRoles.some(role => target.roles.cache.has(role.id) && !role.editable) || (destinationRole && !destinationRole.editable)) {
+
+  const allRoles = [...new Set([...STAFF_ORDER, 'support', 'supportGeneral'])]
+    .map(key => findRole(target.guild, key))
+    .filter(Boolean);
+  if (allRoles.some(role => target.roles.cache.has(role.id) && !role.editable) ||
+      (destinationRole && !destinationRole.editable)) {
     return { ok: false, message: '❌ O cargo do bot precisa ficar acima dos cargos que serão alterados.' };
   }
+
   const previous = allRoles.filter(role => target.roles.cache.has(role.id)).map(role => role.name);
+
+  // Inspetor é um reconhecimento acumulável: mantém o cargo de Suporte de Dúvidas.
+  if (track === 'dedicated_inspector') {
+    try {
+      if (!target.roles.cache.has(destinationRole.id)) {
+        await target.roles.add(destinationRole, 'DAWN STORE: reconhecimento de membro dedicado do suporte');
+      }
+    } catch (error) {
+      return { ok: false, message: '❌ Não consegui adicionar o Inspetor: ' + String(error.message || error).slice(0, 180) };
+    }
+    recordAudit(target.guild, 'staff_track_changed', actor.id, target.user.tag + ': recebeu Inspetor de Membros Dedicados e manteve Suporte de Dúvidas.', { targetId: target.id, meta: { track } });
+    await log(target.guild, embed('🔎 RECONHECIMENTO DO SUPORTE', 'Membro: <@' + target.id + '>\nResponsável: <@' + actor.id + '>\n**Suporte de Dúvidas + Inspetor de Membros Dedicados**'));
+    return { ok: true, message: '✅ <@' + target.id + '> recebeu **Inspetor de Membros Dedicados** e manteve **Suporte de Dúvidas**.' };
+  }
+
   try {
     const remove = allRoles.filter(role => target.roles.cache.has(role.id) && role.id !== destinationRole?.id);
-    if (remove.length) await target.roles.remove(remove, 'DAWN STORE: trilha alterada por ' + actor.user.tag);
-    if (destinationRole && !target.roles.cache.has(destinationRole.id)) await target.roles.add(destinationRole, 'DAWN STORE: trilha definida por ' + actor.user.tag);
+    if (remove.length) {
+      await target.roles.remove(remove, 'DAWN STORE: trilha alterada por ' + actor.user.tag);
+    }
+    if (destinationRole && !target.roles.cache.has(destinationRole.id)) {
+      await target.roles.add(destinationRole, 'DAWN STORE: trilha definida por ' + actor.user.tag);
+    }
   } catch (error) {
     return { ok: false, message: '❌ Não consegui alterar os cargos: ' + String(error.message || error).slice(0, 180) };
   }
+
   if (track === 'support_general') {
     decideSupportGeneralRequest(data, target.id, actor.id, true, 'Aprovado pela liderança.');
     saveData();
@@ -1567,7 +1622,6 @@ async function changeStaffTrack(actor, target, track) {
   await log(target.guild, embed('🧭 TRILHA DA STAFF ATUALIZADA', 'Membro: <@' + target.id + '>\nResponsável: <@' + actor.id + '>\nAntes: ' + (previous.join(', ') || 'Sem cargo') + '\nDepois: **' + newName + '**'));
   return { ok: true, message: '✅ Trilha de <@' + target.id + '> atualizada: **' + newName + '**.' };
 }
-
 async function getSupportTicketFromCurrentChannel(interaction) {
   return getSupportTicketByChannel(data, interaction.channelId);
 }
@@ -1872,7 +1926,7 @@ function ticketOverwrites(guild, userId, staffRoles) {
 function isStaffManager(member) {
   if (!member || member.user?.bot) return false;
   if (isOrderManager(member)) return true;
-  return ['modChief', 'modSupervisor'].some(key => {
+  return ['modChief', 'supervisorRecruits'].some(key => {
     const role = findRole(member.guild, key);
     return role && member.roles.cache.has(role.id);
   });
@@ -1895,11 +1949,15 @@ async function changeStaff(actor, target, action) {
       message: '⛔ Você só pode alterar funcionários abaixo do seu próprio nível.'
     };
   }
-  if (['support', 'supportGeneral'].some(key => {
+  const guidedTrackKeys = [
+    'support', 'supportGeneral', 'dedicatedInspector', 'recruit', 'recruitMod',
+    'moderators', 'modSenior', 'modChief', 'supervisorRecruits'
+  ];
+  if (guidedTrackKeys.some(key => {
     const role = findRole(guild, key);
     return role && target.roles.cache.has(role.id);
   })) {
-    return { ok: false, message: 'ℹ️ Este membro está na trilha de suporte. Use /staff-trilha para alterar a função sem misturar suporte com moderação.' };
+    return { ok: false, message: 'ℹ️ Este membro está em uma trilha com etapas próprias. Use /staff-trilha para respeitar a escolha entre Suporte e Moderação e os requisitos de cada etapa.' };
   }
 
   const allRoles = STAFF_ORDER
@@ -2063,12 +2121,17 @@ async function ensureModerationRoles(guild) {
   if (!botMember.permissions.has(PermissionFlagsBits.ManageRoles)) {
     throw new Error('O bot precisa da permissão Gerenciar Cargos.');
   }
-  const anchor = findRole(guild, 'supervisors');
-  if (!anchor) {
-    throw new Error('Não encontrei o cargo Supervisores (Ticket On). Confira o nome do cargo antes de executar novamente.');
+  const supervisors = findRole(guild, 'supervisors');
+  const recruit = findRole(guild, 'recruit');
+  if (!supervisors) {
+    throw new Error('Não encontrei Supervisores (Ticket On). Confira o nome exato do cargo.');
   }
-  if (botMember.roles.highest.position <= anchor.position) {
-    throw new Error('Mova o cargo do bot para cima de Supervisores (Ticket On) e execute novamente. Assim ele conseguirá criar e posicionar os cinco cargos com segurança.');
+  if (!recruit) {
+    throw new Error('Não encontrei Recruta (Vigilante). Confira o nome exato do cargo.');
+  }
+  if (botMember.roles.highest.position <= supervisors.position ||
+      botMember.roles.highest.position <= recruit.position) {
+    throw new Error('Mova o cargo do bot para cima de Supervisores (Ticket On) e Recruta (Vigilante) e execute novamente.');
   }
 
   const created = [];
@@ -2081,25 +2144,36 @@ async function ensureModerationRoles(guild) {
         hoist: true,
         mentionable: false,
         permissions: [],
-        reason: 'DAWN STORE: criação da nova hierarquia de moderação'
+        reason: 'DAWN STORE: criação/atualização dos níveis da equipe'
       });
       created.push(role.name);
     }
   }
 
-  // Insere os níveis um a um logo abaixo de Supervisores (Ticket On).
-  // Começa pelo cargo mais baixo para manter a ordem final correta.
-  for (const definition of [...MODERATION_ROLE_DEFINITIONS].reverse()) {
+  // Quatro níveis de liderança/experiência da moderação ficam abaixo de Supervisores (Ticket On).
+  const seniorityRoles = MODERATION_ROLE_DEFINITIONS.filter(role => role.key !== 'recruitMod');
+  for (const definition of [...seniorityRoles].reverse()) {
     await guild.roles.fetch().catch(() => {});
-    const currentAnchor = findRole(guild, 'supervisors');
+    const anchor = findRole(guild, 'supervisors');
     const role = findRole(guild, definition.key);
-    if (!currentAnchor || !role || !role.editable) {
-      throw new Error('Não consegui posicionar ' + definition.name + '. Confira a hierarquia do cargo do bot e a permissão Gerenciar Cargos.');
+    if (!anchor || !role || !role.editable) {
+      throw new Error('Não consegui posicionar ' + definition.name + '. Confira a hierarquia do cargo do bot.');
     }
-    await role.setPosition(currentAnchor.position - 1, {
-      reason: 'DAWN STORE: organização da trilha de moderação'
+    await role.setPosition(anchor.position - 1, {
+      reason: 'DAWN STORE: organização da hierarquia de moderação'
     });
   }
+
+  // Recruta (Mod) fica exatamente acima de Recruta (Vigilante), preservando a trilha inferior.
+  await guild.roles.fetch().catch(() => {});
+  const recruitRole = findRole(guild, 'recruit');
+  const recruitModRole = findRole(guild, 'recruitMod');
+  if (!recruitRole || !recruitModRole || !recruitModRole.editable) {
+    throw new Error('Não consegui posicionar Recruta (Mod) acima de Recruta (Vigilante).');
+  }
+  await recruitModRole.setPosition(recruitRole.position, {
+    reason: 'DAWN STORE: etapa de formação Recruta (Mod)'
+  });
 
   await guild.roles.fetch().catch(() => {});
   return {
@@ -2107,7 +2181,6 @@ async function ensureModerationRoles(guild) {
     roles: MODERATION_ROLE_DEFINITIONS.map(definition => findRole(guild, definition.key)).filter(Boolean)
   };
 }
-
 async function publishStaffManual(channel) {
   if (!channel || channel.type !== ChannelType.GuildText) {
     throw new Error('Escolha um canal de texto do servidor.');
@@ -3622,20 +3695,20 @@ const commands = [
     .addUserOption(o => o.setName('membro').setDescription('Membro da equipe').setRequired(true))
     .addStringOption(o => o.setName('trilha').setDescription('Função que será atribuída').addChoices(
       { name: 'Recruta (Vigilante)', value: 'recruit' },
-      { name: 'Moderador (ticket on)', value: 'moderator' },
-      { name: 'Chefe de Moderação', value: 'mod_chief' },
-      { name: 'Supervisor de Moderação', value: 'mod_supervisor' },
-      { name: 'Coordenador de Moderação', value: 'mod_coordinator' },
-      { name: 'Inspetor de Moderação', value: 'mod_inspector' },
+      { name: 'Recruta (Mod)', value: 'recruit_mod' },
+      { name: 'Moderadores (Ticket On)', value: 'moderator' },
       { name: 'Moderador Sênior', value: 'mod_senior' },
+      { name: 'Chefe de Moderação', value: 'mod_chief' },
+      { name: 'Supervisor dos Recrutas', value: 'supervisor_recruits' },
       { name: 'Suporte de Dúvidas', value: 'support_doubts' },
+      { name: 'Inspetor de Membros Dedicados (mantém Suporte de Dúvidas)', value: 'dedicated_inspector' },
       { name: 'Suporte Geral', value: 'support_general' },
       { name: 'Remover cargos da trilha', value: 'remove' }
     ).setRequired(true)),
 
   new SlashCommandBuilder()
     .setName('staff-cargos-configurar')
-    .setDescription('Cria e organiza os cinco novos cargos da trilha de moderação'),
+    .setDescription('Cria e organiza os cargos da hierarquia atualizada da equipe'),
 
   new SlashCommandBuilder()
     .setName('manual-staff')
